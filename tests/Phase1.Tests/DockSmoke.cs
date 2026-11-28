@@ -17,7 +17,7 @@ internal static partial class DockSmoke
     private sealed class EmptyWindowPlatform : IWindowPlatform
     {
         public nint GetForegroundWindow() => 0;
-        public IEnumerable<WindowCandidate> EnumerateCandidates() => [];
+        public IEnumerable<WindowCandidate> EnumerateCandidates(WaitHandle? stop = null) => [];
     }
 
     private sealed class EmptyWindowEventSource : IWindowEventSource
@@ -76,7 +76,7 @@ internal static partial class DockSmoke
         choices.SelectedItem = choices.Items.Cast<Theme>().Single(t => t.Id == id);
     }
 
-    private static void Edit(DockForm dock, bool accept, Action<ThemeSettings> change)
+    internal static void Edit(DockForm dock, bool accept, Action<ThemeSettings> change)
     {
         dock.BeginInvoke(() =>
         {
@@ -133,6 +133,8 @@ internal static partial class DockSmoke
 
     private static void CheckCalculatorOnly(DockForm dock)
     {
+        Program.Check(dock.ApplicationGroups.Groups.Single(g => g.IsPinned).Launcher!.Id == "calculator",
+            "Grouping did not follow the applied profile");
         var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
         Program.Check(visible.Length == 2 && visible.Any(b => b.Text == "Cerrar") &&
             visible.Any(b => b.Text == "" && b.AccessibleName == "Calculadora" && b.Image != null),

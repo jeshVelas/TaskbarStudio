@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/NativeTrial/NativeTrial.csproj" />
   <Project Path="src/FloatingDock/FloatingDock.csproj" />
+  <Project Path="src/ApplicationGrouping/ApplicationGrouping.csproj" />
   <Project Path="src/Personalization/Personalization.csproj" />
   <Project Path="src/WindowTracking/WindowTracking.csproj" />
   <Project Path="src/WindowActions/WindowActions.csproj" />

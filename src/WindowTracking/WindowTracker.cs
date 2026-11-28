@@ -16,6 +16,8 @@ public sealed class WindowTracker : IDisposable
     private Thread? consumerThread;
     private int workers;
     private bool disposed;
+    private long revision;
+    private long lastLifetime;
 
     private readonly record struct WindowKey(nint Id, int ProcessId);
 
@@ -37,6 +39,12 @@ public sealed class WindowTracker : IDisposable
     }
 
     public bool IsRunning { get { lock (lifecycle) return hookThread is { IsAlive: true } && consumerThread is { IsAlive: true }; } }
+
+    public WindowSnapshot? SnapshotAfter(long previousRevision)
+    {
+        lock (lifecycle)
+            return !disposed && revision > previousRevision ? new(revision, current.Values.ToArray()) : null;
+    }
 
     public void Start()
     {
@@ -100,22 +108,30 @@ public sealed class WindowTracker : IDisposable
 
     private void Process()
     {
-        var snapshot = enumerator.Enumerate();
-        var next = snapshot.ToDictionary(window => new WindowKey(window.Id, window.ProcessId));
+        var snapshot = enumerator.Enumerate(stop);
+        var next = new Dictionary<WindowKey, TrackedWindow>(snapshot.Count);
         WindowChange change;
         lock (lifecycle)
         {
             if (disposed) return;
+            foreach (var window in snapshot)
+            {
+                var key = new WindowKey(window.Id, window.ProcessId);
+                long lifetime = current.TryGetValue(key, out var previous) && previous.ThreadId == window.ThreadId
+                    ? previous.Lifetime : ++lastLifetime;
+                next.Add(key, window with { Lifetime = lifetime });
+            }
             var added = next.Where(pair => !current.ContainsKey(pair.Key)).Select(pair => pair.Value).ToArray();
             var removed = current.Where(pair => !next.ContainsKey(pair.Key)).Select(pair => pair.Value).ToArray();
             var updated = next.Where(pair => current.TryGetValue(pair.Key, out var old) && old != pair.Value)
                 .Select(pair => new WindowUpdate(current[pair.Key], pair.Value)).ToArray();
             change = new WindowChange(added, removed, updated);
+            if (added.Length + removed.Length + updated.Length == 0) return;
+            revision++;
             current.Clear();
             foreach (var pair in next) current.Add(pair.Key, pair.Value);
         }
-        if (change.Added.Count + change.Removed.Count + change.Updated.Count != 0)
-            Changed?.Invoke(this, change);
+        Changed?.Invoke(this, change);
     }
 
     public void Dispose()

@@ -5,33 +5,37 @@ public sealed class WindowEnumerator
 {
     private readonly IWindowPlatform platform;
     private readonly HashSet<int> excludedProcesses;
-    private readonly string? floatingDockPath;
+    private readonly Lazy<string?> floatingDockPath;
 
-    public WindowEnumerator() : this(new Win32WindowPlatform(), DefaultExcludedProcesses(), FindFloatingDockPath()) { }
+    public WindowEnumerator() : this(new Win32WindowPlatform(), DefaultExcludedProcesses())
+        => floatingDockPath = new Lazy<string?>(FindFloatingDockPath);
 
     internal WindowEnumerator(IWindowPlatform platform, IEnumerable<int> excludedProcesses, string? floatingDockPath = null)
     {
         this.platform = platform ?? throw new ArgumentNullException(nameof(platform));
         this.excludedProcesses = excludedProcesses.ToHashSet();
-        this.floatingDockPath = NormalizePath(floatingDockPath);
+        this.floatingDockPath = new Lazy<string?>(() => NormalizePath(floatingDockPath));
     }
 
-    public IReadOnlyList<TrackedWindow> Enumerate()
+    public IReadOnlyList<TrackedWindow> Enumerate() => Enumerate(null);
+
+    internal IReadOnlyList<TrackedWindow> Enumerate(WaitHandle? stop)
     {
         nint active = platform.GetForegroundWindow();
         var result = new List<TrackedWindow>();
-        foreach (var candidate in platform.EnumerateCandidates())
+        string? dockPath = floatingDockPath.Value;
+        foreach (var candidate in platform.EnumerateCandidates(stop))
         {
             var current = excludedProcesses.Contains(candidate.ProcessId)
                 ? candidate with { IsOwnProcess = true }
                 : candidate;
-            if (floatingDockPath != null && NormalizePath(current.ExecutablePath) is string path &&
-                StringComparer.OrdinalIgnoreCase.Equals(path, floatingDockPath))
+            if (dockPath != null && NormalizePath(current.ExecutablePath) is string path &&
+                StringComparer.OrdinalIgnoreCase.Equals(path, dockPath))
                 current = current with { IsOwnProcess = true };
             if (!WindowEligibility.IsEligible(current)) continue;
 
             result.Add(new TrackedWindow(current.Id, current.Title, current.ProcessId,
-                current.ProcessName, current.IsMinimized, current.Id == active, current.ThreadId));
+                current.ProcessName, current.IsMinimized, current.Id == active, current.ThreadId, current.Application));
         }
         return result;
     }
@@ -43,15 +47,17 @@ public sealed class WindowEnumerator
 
     private static string? FindFloatingDockPath()
     {
-        foreach (var process in System.Diagnostics.Process.GetProcessesByName("FloatingDock"))
+        var processes = System.Diagnostics.Process.GetProcessesByName("FloatingDock");
+        try
         {
-            using (process)
+            foreach (var process in processes)
             {
                 try { return NormalizePath(process.MainModule?.FileName); }
                 catch (System.ComponentModel.Win32Exception) { }
                 catch (InvalidOperationException) { }
             }
         }
+        finally { foreach (var process in processes) process.Dispose(); }
         return null;
     }
 

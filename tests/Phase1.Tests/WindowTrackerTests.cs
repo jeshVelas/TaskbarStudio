@@ -146,7 +146,7 @@ internal static partial class Program
     private sealed class CountingPlatform(Action onRead) : IWindowPlatform
     {
         public nint GetForegroundWindow() => 0;
-        public IEnumerable<WindowCandidate> EnumerateCandidates() { onRead(); return [Candidate(2, "Test", false)]; }
+        public IEnumerable<WindowCandidate> EnumerateCandidates(WaitHandle? stop = null) { onRead(); return [Candidate(2, "Test", false)]; }
     }
 
     private sealed class MessageProbe : Form
@@ -197,7 +197,7 @@ internal static partial class Program
         private WindowCandidate[] windows = [];
         private nint active;
         public nint GetForegroundWindow() => active;
-        public IEnumerable<WindowCandidate> EnumerateCandidates() => Volatile.Read(ref windows);
+        public IEnumerable<WindowCandidate> EnumerateCandidates(WaitHandle? stop = null) => Volatile.Read(ref windows);
         internal void Set(WindowCandidate[] value, nint active)
         {
             Volatile.Write(ref windows, value);

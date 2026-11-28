@@ -21,6 +21,13 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
     private static extern bool EnumWindows(EnumWindowsCallback callback, nint parameter);
 
     [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool EnumChildWindows(nint parent, EnumWindowsCallback callback, nint parameter);
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(nint hwnd, StringBuilder name, int capacity);
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(nint process, ref uint length, StringBuilder appId);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(nint hwnd);
 
@@ -62,28 +69,74 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
 
     public nint GetForegroundWindow() => GetForegroundWindowNative();
 
-    public IEnumerable<WindowCandidate> EnumerateCandidates()
+    private sealed record ProcessMetadata(string? Name, string? Path, string? AppId, bool IdentityRead);
+
+    public IEnumerable<WindowCandidate> EnumerateCandidates(WaitHandle? stop = null)
     {
         var windows = new List<WindowCandidate>();
+        var processes = new Dictionary<int, ProcessMetadata>();
+        ProcessMetadata Lookup(int pid)
+        {
+            if (!processes.TryGetValue(pid, out var metadata))
+                processes.Add(pid, metadata = TryGetProcessIdentity(pid));
+            return metadata;
+        }
         EnumWindowsCallback callback = (hwnd, _) =>
         {
+            if (stop?.WaitOne(0) == true) return false;
             try
             {
                 uint threadId = GetWindowThreadProcessId(hwnd, out uint pid);
                 // GetWindowTextW sends WM_GETTEXT synchronously to same-process windows.
                 // The dock's UI thread may already be waiting for this worker at shutdown.
-                if (threadId != 0 && pid != 0 && pid != Environment.ProcessId)
-                    windows.Add(ReadCandidate(hwnd, threadId, checked((int)pid)));
+                if (threadId == 0 || pid == 0 || pid == Environment.ProcessId) return true;
+                var candidate = ReadCandidate(hwnd, threadId, checked((int)pid));
+                if (!WindowEligibility.IsEligible(candidate)) return true;
+                var metadata = Lookup(candidate.ProcessId);
+                string windowClass = ClassName(hwnd);
+                ApplicationIdentity? identity = null;
+                if (windowClass.Length != 0 && WindowAppIdProperty.TryRead(hwnd, out var explicitId))
+                {
+                    if (WindowApplicationIdentity.IsSystemFrame(metadata.Path, windowClass))
+                        identity = ReadFrame(hwnd, pid, explicitId, Lookup, stop);
+                    else if (explicitId != null || metadata.IdentityRead)
+                        identity = WindowApplicationIdentity.Direct(explicitId, metadata.AppId, metadata.Path, windowClass);
+                }
+                if (GetWindowThreadProcessId(hwnd, out uint owner) == threadId && owner == pid)
+                    windows.Add(candidate with { ProcessName = metadata.Name, ExecutablePath = metadata.Path, Application = identity });
             }
             catch (Win32Exception) { }
             catch (InvalidOperationException) { }
             return true;
         };
 
-        if (!EnumWindows(callback, 0))
+        if (!EnumWindows(callback, 0) && stop?.WaitOne(0) != true)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "No se pudieron enumerar las ventanas.");
         GC.KeepAlive(callback);
         return windows;
+    }
+
+    private static string ClassName(nint hwnd)
+    {
+        var name = new StringBuilder(256);
+        return GetClassNameW(hwnd, name, name.Capacity) == 0 ? string.Empty : name.ToString();
+    }
+
+    private static ApplicationIdentity? ReadFrame(nint frame, uint owner, string? explicitId,
+        Func<int, ProcessMetadata> lookup, WaitHandle? stop)
+    {
+        var content = new List<string?>();
+        EnumChildWindows(frame, (child, _) =>
+        {
+            if (stop?.WaitOne(0) == true) return false;
+            if (ClassName(child) != "Windows.UI.Core.CoreWindow") return true;
+            uint thread = GetWindowThreadProcessId(child, out uint pid);
+            string? id = pid != 0 && pid != owner ? lookup((int)pid).AppId : null;
+            content.Add(thread != 0 && GetWindowThreadProcessId(child, out uint current) == thread &&
+                current == pid && GetAncestor(child, GaRoot) == frame ? id : null);
+            return true;
+        }, 0);
+        return stop?.WaitOne(0) == true ? null : WindowApplicationIdentity.Hosted(explicitId, content);
     }
 
     private static WindowCandidate ReadCandidate(nint hwnd, uint threadId, int processId)
@@ -101,12 +154,10 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
         long extendedStyle = GetExtendedStyle(hwnd).ToInt64();
         bool cloaked = DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloakedValue, sizeof(int)) == 0 &&
             cloakedValue != 0;
-        var (processName, executablePath) = TryGetProcessIdentity(processId);
-
         return new WindowCandidate(hwnd, GetAncestor(hwnd, GaRoot), title.ToString(), processId,
-            processName, IsWindowVisible(hwnd), IsIconic(hwnd),
+            null, IsWindowVisible(hwnd), IsIconic(hwnd),
             (extendedStyle & WsExToolWindow) != 0, (extendedStyle & WsExAppWindow) != 0,
-            cloaked, false, executablePath, threadId);
+            cloaked, false, ThreadId: threadId);
     }
 
     private static nint GetExtendedStyle(nint hwnd)
@@ -117,19 +168,23 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
 
     // QueryFullProcessImageNameW avoids constructing System.Diagnostics.Process for a
     // process that may exit between EnumWindows and metadata lookup.
-    private static (string? Name, string? Path) TryGetProcessIdentity(int processId)
+    private static ProcessMetadata TryGetProcessIdentity(int processId)
     {
         nint process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
-        if (process == 0) return (null, null);
+        if (process == 0) return new(null, null, null, false);
         try
         {
             var path = new StringBuilder(1024);
             uint capacity = (uint)path.Capacity;
-            if (!QueryFullProcessImageName(process, 0, path, ref capacity)) return (null, null);
-            string fullPath = path.ToString();
-            return (Path.GetFileNameWithoutExtension(fullPath), fullPath);
+            string? fullPath = QueryFullProcessImageName(process, 0, path, ref capacity) ? path.ToString() : null;
+            var appId = new StringBuilder(256);
+            uint length = (uint)appId.Capacity;
+            int status = GetApplicationUserModelId(process, ref length, appId);
+            // APPMODEL_ERROR_NO_PACKAGE / NO_APPLICATION are conclusive absence.
+            return new(Path.GetFileNameWithoutExtension(fullPath), fullPath, status == 0 ? appId.ToString() : null,
+                status is 0 or 15700 or 15703);
         }
-        catch (ArgumentException) { return (null, null); }
+        catch (ArgumentException) { return new(null, null, null, false); }
         finally { _ = CloseHandle(process); }
     }
 }

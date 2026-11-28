@@ -38,6 +38,14 @@ internal sealed class BarButton : Button
     private int dpi;
     private bool activeWindow;
     private bool minimizedWindow;
+    private int openWindowCount;
+
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int OpenWindowCount
+    {
+        get => openWindowCount;
+        set { if (openWindowCount != value) { openWindowCount = value; Invalidate(); } }
+    }
 
     [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool IsActiveWindow
@@ -99,13 +107,22 @@ internal sealed class BarButton : Button
             e.Graphics.FillEllipse(marker, Width - diameter - LogicalToDeviceUnits(5),
                 LogicalToDeviceUnits(5), diameter, diameter);
         }
+        if (openWindowCount > 0)
+        {
+            using var marker = new SolidBrush(ForeColor);
+            int side = Math.Max(2, LogicalToDeviceUnits(3));
+            int x = LogicalToDeviceUnits(5);
+            int y = Height - side - LogicalToDeviceUnits(3);
+            e.Graphics.FillEllipse(marker, x, y, side, side);
+            if (openWindowCount > 1) e.Graphics.FillEllipse(marker, x + side + 2, y, side, side);
+        }
         if (minimizedWindow)
         {
             using var marker = new Pen(SystemInformation.HighContrast ? SystemColors.GrayText : BarAppearance.Mix(BackColor, ForeColor, 60),
                 Math.Max(1, LogicalToDeviceUnits(2)));
             int inset = LogicalToDeviceUnits(6);
             int y = Height - LogicalToDeviceUnits(5);
-            e.Graphics.DrawLine(marker, inset, y, inset + LogicalToDeviceUnits(8), y);
+            e.Graphics.DrawLine(marker, Width - inset - LogicalToDeviceUnits(8), y, Width - inset, y);
         }
         e.Graphics.SmoothingMode = smoothing;
     }

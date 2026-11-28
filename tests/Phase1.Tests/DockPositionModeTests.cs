@@ -94,7 +94,7 @@ internal static class DockPositionModeTests
         Program.Check(DesktopProbe.Snapshot() == desktop, "Closing the simulated AppBar changed the real work area");
     }
 
-    private sealed class FakeAppBarPlatform : IAppBarPlatform
+    internal sealed class FakeAppBarPlatform : IAppBarPlatform
     {
         public bool AcceptRemoval = true;
         public int RegisterCount, RemoveCount;

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ApplicationGrouping;
 using Personalization;
 using WindowTracking;
 
@@ -16,13 +17,15 @@ internal interface IBarItem
     void Activate();
 }
 
-internal sealed record LauncherItem(string Id, string Label, DockIcon Icon, string Target) : IBarItem
+internal sealed record LauncherItem(string Id, string Label, DockIcon Icon, string Target, string? AppId = null) : IBarItem, IGroupLauncher
 {
     internal static IReadOnlyList<IBarItem> BuiltIns { get; } = [
-        new LauncherItem("notepad", "Bloc de notas", DockIcon.Notepad, Path.Combine(Environment.SystemDirectory, "notepad.exe")),
-        new LauncherItem("calculator", "Calculadora", DockIcon.Calculator, Path.Combine(Environment.SystemDirectory, "calc.exe")),
+        new LauncherItem("notepad", "Bloc de notas", DockIcon.Notepad, Path.Combine(Environment.SystemDirectory, "notepad.exe"),
+            "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+        new LauncherItem("calculator", "Calculadora", DockIcon.Calculator, Path.Combine(Environment.SystemDirectory, "calc.exe"),
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
         new LauncherItem("explorer", "Explorador", DockIcon.Explorer,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "Microsoft.Windows.Explorer")
     ];
 
     public bool IsVisible(Profile profile) => Icon switch
@@ -39,42 +42,36 @@ internal sealed record LauncherItem(string Id, string Label, DockIcon Icon, stri
     public void Activate() => Process.Start(new ProcessStartInfo(Target) { UseShellExecute = true })?.Dispose();
 }
 
-// The visual item delegates activation; Win32 stays in WindowActionService.
-internal sealed class WindowBarItem : IBarItem, IDisposable
+internal sealed class GroupBarItem(ApplicationGroup group, Action<GroupBarItem> activate) : IBarItem, IDisposable
 {
-    private Bitmap? applicationIcon;
-    private readonly Action<TrackedWindow> activate;
-
-    internal WindowBarItem(TrackedWindow window, Action<TrackedWindow> activate)
+    public ApplicationGroup Group { get; set; } = group;
+    public IBarItem? Launcher { get; set; }
+    internal Bitmap? WindowIcon { get; private set; }
+    public string Id => Group.Launcher?.Id ?? (Group.Key.Application is {} app
+        ? $"group_{app.Kind}_{app.Value}" : $"window_{Group.Key.SeparateWindow?.Lifetime}");
+    public string Label
     {
-        Window = window;
-        this.activate = activate ?? throw new ArgumentNullException(nameof(activate));
+        get
+        {
+            if (Launcher != null) return Launcher.Label;
+            var first = Group.Windows.FirstOrDefault();
+            if (Group.Count > 1 && first?.ProcessName is { Length: > 0 } name &&
+                !name.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return name;
+            return WindowLabel(first);
+        }
     }
-    internal TrackedWindow Window { get; private set; }
-    public string Id => $"window:{Window.Id.ToInt64():X}:{Window.ProcessId}";
-    public string Label => string.IsNullOrWhiteSpace(Window.Title) ? Window.ProcessName ?? "Ventana" : Window.Title;
-    public bool CanActivate => true;
-    public bool IsVisible(Profile profile) => true;
-
+    public static string WindowLabel(TrackedWindow? window) =>
+        string.IsNullOrWhiteSpace(window?.Title) ? "Ventana sin título" : window.Title.ReplaceLineEndings(" ");
+    public bool IsVisible(Profile profile) => Group.IsPinned || Group.Count != 0;
+    public void Activate() => activate(this);
     public Bitmap CreateIcon(IconRenderer renderer, Profile profile, Theme theme, int size)
     {
-        if (applicationIcon is not null) return new Bitmap(applicationIcon, size, size);
-        return WindowIconProvider.CreateFallback(size, theme, Window.IsMinimized);
+        var icon = Group.Icon;
+        return renderer.RenderOverride(icon.ProfileIcon, icon.ThemeIcon, size) ??
+            (WindowIcon != null ? new Bitmap(WindowIcon, size, size) :
+            icon.BuiltIn is DockIcon builtin ? DockIcons.Render(builtin, size) :
+            WindowIconProvider.CreateFallback(size, theme, Group.Count > 0 && Group.MinimizedCount == Group.Count));
     }
-
-    internal bool Update(TrackedWindow window)
-    {
-        bool changed = Window != window;
-        Window = window;
-        return changed;
-    }
-
-    internal void SetIcon(Bitmap? icon)
-    {
-        applicationIcon?.Dispose();
-        applicationIcon = icon;
-    }
-
-    public void Activate() => activate(Window);
-    public void Dispose() => applicationIcon?.Dispose();
+    public void SetWindowIcon(Bitmap? bitmap) { WindowIcon?.Dispose(); WindowIcon = bitmap; }
+    public void Dispose() => SetWindowIcon(null);
 }

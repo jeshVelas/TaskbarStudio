@@ -13,7 +13,7 @@ internal static partial class DockSmoke
     [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, int message, nint wParam, nint lParam);
 
     // Feed the WinForms keyboard pipeline. Modifier state is local to this test's input thread.
-    private static bool Key(Control target, Keys chord)
+    internal static bool Key(Control target, Keys chord)
     {
         var original = new byte[256];
         Program.Check(GetKeyboardState(original), "Cannot read keyboard state");

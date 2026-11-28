@@ -16,10 +16,14 @@ internal sealed class IconRenderer(IconResources resources)
 
     internal Bitmap Render(DockIcon app, Profile profile, Theme theme, int size, ProfileDraft? draft = null)
     {
-        byte[]? pixels = null;
-        if (profile.Icons.Get(app) is string id) pixels = draft?.PendingPixels(id) ?? Get(false, id);
-        if (pixels == null && theme.Icons.Get(app) is string themeId) pixels = Get(true, themeId);
-        return pixels == null ? DockIcons.Render(app, size) : IconImage.Render(pixels, size);
+        return RenderOverride(profile.Icons.Get(app), theme.Icons.Get(app), size, draft) ?? DockIcons.Render(app, size);
+    }
+
+    internal Bitmap? RenderOverride(string? id, string? themeId, int size, ProfileDraft? draft = null)
+    {
+        byte[]? pixels = id == null ? null : draft?.PendingPixels(id) ?? Get(false, id);
+        if (pixels == null && themeId != null) pixels = Get(true, themeId);
+        return pixels == null ? null : IconImage.Render(pixels, size);
     }
 
     private byte[]? Get(bool theme, string id)

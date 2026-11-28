@@ -8,4 +8,13 @@ public sealed record TrackedWindow(
     string? ProcessName,
     bool IsMinimized,
     bool IsActive,
-    uint ThreadId = 0);
+    uint ThreadId = 0,
+    ApplicationIdentity? Application = null)
+{
+    public long Lifetime { get; init; }
+    public WindowInstance Instance => new(Id, ProcessId, ThreadId, Lifetime);
+}
+
+public readonly record struct WindowInstance(nint Handle, int ProcessId, uint ThreadId, long Lifetime);
+
+public sealed record WindowSnapshot(long Revision, IReadOnlyList<TrackedWindow> Windows);

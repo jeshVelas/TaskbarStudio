@@ -1,4 +1,5 @@
 using Personalization;
+using ApplicationGrouping;
 using WindowTracking;
 using WindowActions;
 using AppBarSupport;
@@ -16,11 +17,11 @@ internal static class Program
     }
 }
 
-internal sealed class DockForm : Form
+internal sealed partial class DockForm : Form
 {
     private const int AppBarCallbackMessage = 0x8000 + 0x5B;
     private readonly List<(IBarItem Item, BarButton Button)> launchers = [];
-    private readonly Dictionary<WindowIdentity, WindowEntry> windows = [];
+    private readonly IReadOnlyList<IBarItem> catalog;
     private readonly FlowLayoutPanel row;
     private readonly BarButton close;
     private readonly Panel windowSeparator = new() { Visible = false, TabStop = false };
@@ -38,9 +39,10 @@ internal sealed class DockForm : Form
     private readonly ProfileStore profiles;
     private readonly IconRenderer icons;
     private readonly WindowTracker windowTracker;
+    internal ApplicationGroups ApplicationGroups { get; }
     private readonly IWindowActionService windowActions;
     private readonly IAppBarPlatform appBarPlatform;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<WindowIdentity, byte> actionsInFlight = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<WindowInstance, byte> actionsInFlight = new();
     private readonly CancellationTokenSource backgroundWork = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Bitmap, byte> pendingWindowIcons = new();
     private readonly object iconGate = new();
@@ -61,9 +63,6 @@ internal sealed class DockForm : Form
     private bool appBarRepositionPending;
     private Point floatingReturnLocation;
     private bool floatingReturnWasManual;
-
-    private readonly record struct WindowIdentity(nint Id, int ProcessId);
-    private sealed record WindowEntry(WindowBarItem Item, BarButton Button, ContextMenuStrip Menu);
 
     public DockForm(bool loadTest, ThemeCatalog themes, ProfileStore profiles, IReadOnlyList<IBarItem>? items = null,
         WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null)
@@ -100,10 +99,14 @@ internal sealed class DockForm : Form
         grip.MouseUp += (_, _) => grip.Capture = false;
         grip.MouseCaptureChanged += (_, _) => { if (!grip.Capture) dragOffset = null; };
         items ??= LauncherItem.BuiltIns;
+        catalog = items;
+        ApplicationGroups = new(loadTest ? [] : items.OfType<IGroupLauncher>());
+        ApplicationGroups.SetProfile(profile, theme);
         int count = loadTest && items.Count > 0 ? 20 : items.Count;
         for (int index = 0; index < count; index++)
         {
             var item = items[index % items.Count];
+            if (!loadTest && item is IGroupLauncher) continue;
             var button = new BarButton { Name = item.Id, TabIndex = index,
                 TextImageRelation = TextImageRelation.ImageAboveText, AccessibleName = item.Label };
             button.Click += (_, _) => ActivateItem(item);
@@ -141,7 +144,8 @@ internal sealed class DockForm : Form
         this.windowTracker.Changed += OnTrackedWindowsChanged;
         this.windowTracker.TrackingError += OnTrackingError;
         FormClosing += OnDockFormClosing;
-        ActiveControl = launchers.Where(entry => entry.Item.IsVisible(profile)).Select(entry => entry.Button).FirstOrDefault() ?? close;
+        SynchronizeGroups(true);
+        ActiveControl = row.Controls.OfType<BarButton>().FirstOrDefault(b => b != close) ?? close;
         Shown += (_, _) => { PositionDock(); this.windowTracker.Start(); };
         DpiChanged += (_, _) => { BeginInvoke(ApplyTheme); if (appBarRegistered) QueueAppBarReposition(); };
     }
@@ -289,6 +293,7 @@ internal sealed class DockForm : Form
                 profiles.Apply(draft);
                 profile = draft.Selected;
                 theme = selectedTheme;
+                ApplicationGroups.SetProfile(profile, theme);
                 icons.Clear();
                 renderedSize = 0;
             });
@@ -343,15 +348,13 @@ internal sealed class DockForm : Form
         windowSeparator.Margin = appBarRegistered
             ? new Padding(LogicalToDeviceUnits(4), LogicalToDeviceUnits(6), LogicalToDeviceUnits(4), LogicalToDeviceUnits(6))
             : new Padding(LogicalToDeviceUnits(4), LogicalToDeviceUnits(8), LogicalToDeviceUnits(4), LogicalToDeviceUnits(8));
-        windowHeader.Visible = windows.Count != 0 && !appBarRegistered;
-        foreach (var entry in windows.Values) UpdateWindowEntry(entry, surface, ink, margin, height, iconSize, layout.ButtonWidth, refreshIcon: false);
         close.Text = appBarRegistered ? "×" : "Cerrar";
         close.AccessibleName = "Cerrar";
         toolTips.SetToolTip(close, appBarRegistered ? "Retirar AppBar y cerrar (Escape)" : "Cerrar la barra (Esc)");
         close.Size = new Size(TextRenderer.MeasureText(close.Text, Font).Width + LogicalToDeviceUnits(12), height);
         if (appBarRegistered) close.Width = AppBarControlWidth(margin);
         Style(close, BackColor);
-        UpdateControlOrder();
+        SynchronizeGroups(true);
         RefreshIcons();
         row.ResumeLayout(false);
         ResumeLayout(false);
@@ -365,11 +368,8 @@ internal sealed class DockForm : Form
             button.ForeColor = ink;
             button.UseVisualStyleBackColor = highContrast;
             button.FlatAppearance.BorderSize = 0;
-            var active = windows.Values.Any(entry => entry.Button == button && entry.Item.Window.IsActive);
-            var border = active ? SystemColors.Highlight : button == close ? background : BarAppearance.Mix(background, ColorTranslator.FromHtml(palette.Border), 24);
+            var border = button == close ? background : BarAppearance.Mix(background, ColorTranslator.FromHtml(palette.Border), 24);
             button.SetOutline(BackColor, border, ink);
-            button.IsActiveWindow = active;
-            button.IsMinimizedWindow = windows.Values.Any(entry => entry.Button == button && entry.Item.Window.IsMinimized);
             button.FlatAppearance.MouseOverBackColor = BarAppearance.Mix(background, ink, 10);
             button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(background, ink, 22);
             button.Margin = margin;
@@ -378,12 +378,6 @@ internal sealed class DockForm : Form
 
     private bool ShowLabels => profile.ShowLabels && !appBarRegistered;
     private int AppBarControlWidth(Padding margin) => Math.Max(1, ClientSize.Width - row.Padding.Horizontal - margin.Horizontal);
-
-    private void UpdateControlOrder()
-    {
-        int desiredIndex = appBarRegistered ? row.Controls.Count - 1 : Math.Min(row.Controls.Count - 1, launchers.Count + 3);
-        if (desiredIndex >= 0) row.Controls.SetChildIndex(close, desiredIndex);
-    }
 
     private void ActivateItem(IBarItem item)
     {
@@ -404,22 +398,15 @@ internal sealed class DockForm : Form
             button.Image = item.CreateIcon(icons, profile, theme, size);
             previous?.Dispose();
         }
-        var layout = theme.Layout;
-        int logicalHeight = size + LogicalToDeviceUnits(12) + (ShowLabels ? Font.Height : 0);
-        int gap = LogicalToDeviceUnits(layout.Gap);
-        var margin = new Padding(gap / 2, gap / 2, gap - gap / 2, gap - gap / 2);
-        var surface = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(theme.Colors.Button);
-        var ink = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(theme.Colors.Text);
-        foreach (var entry in windows.Values)
-            UpdateWindowEntry(entry, surface, ink, margin, logicalHeight, size, layout.ButtonWidth, refreshIcon: true);
         renderedSize = size;
     }
 
     private void OnTrackedWindowsChanged(object? sender, WindowChange change)
     {
         if (stopping || IsDisposed || Disposing || !IsHandleCreated) return;
-        try { BeginInvoke(() => ApplyWindowChange(change)); }
-        catch (InvalidOperationException) { }
+        if (Interlocked.Exchange(ref groupUpdatePosted, 1) != 0) return;
+        try { BeginInvoke(() => { Interlocked.Exchange(ref groupUpdatePosted, 0); SynchronizeLatest(); }); }
+        catch (InvalidOperationException) { Interlocked.Exchange(ref groupUpdatePosted, 0); }
     }
 
     private void OnTrackingError(object? sender, Exception error)
@@ -428,176 +415,23 @@ internal sealed class DockForm : Form
         System.Diagnostics.Debug.WriteLine($"Window tracking error: {error.GetType().Name}");
     }
 
-    private void ApplyWindowChange(WindowChange change)
+    private void QueueWindowAction(ApplicationGroupKey groupKey, TrackedWindow target, Func<TrackedWindow, WindowActionResult> action)
     {
-        if (stopping || IsDisposed || Disposing) return;
-        foreach (var removed in change.Removed) RemoveWindow(removed);
-        foreach (var updated in change.Updated) AddOrUpdateWindow(updated.Current);
-        foreach (var added in change.Added) AddOrUpdateWindow(added);
-        bool hasWindows = windows.Count != 0;
-        windowSeparator.Visible = hasWindows;
-        windowHeader.Visible = hasWindows && !appBarRegistered;
-        UpdateControlOrder();
-        UpdateTabOrder();
-        FitToArea(Screen.FromControl(this).WorkingArea);
-        PositionDock();
-    }
-
-    private void AddOrUpdateWindow(TrackedWindow window)
-    {
-        var key = new WindowIdentity(window.Id, window.ProcessId);
-        if (windows.TryGetValue(key, out var existing))
-        {
-            existing.Item.Update(window);
-            UpdateWindowButton(existing);
-            return;
-        }
-
-        var item = new WindowBarItem(window, target => QueueWindowAction(target, this.windowActions.Activate));
-        var button = new BarButton { Name = $"window_{window.Id.ToInt64():X}_{window.ProcessId}",
-            TabIndex = row.Controls.Count, TextImageRelation = TextImageRelation.ImageAboveText,
-            AccessibleRole = AccessibleRole.PushButton };
-        var menu = new ContextMenuStrip();
-        var activate = (ToolStripMenuItem)menu.Items.Add("Activar");
-        var minimize = (ToolStripMenuItem)menu.Items.Add("Minimizar");
-        var restore = (ToolStripMenuItem)menu.Items.Add("Restaurar");
-        var entry = new WindowEntry(item, button, menu);
-        activate.Click += (_, _) => QueueWindowAction(entry.Item.Window, this.windowActions.Activate);
-        minimize.Click += (_, _) => QueueWindowAction(entry.Item.Window, this.windowActions.Minimize);
-        restore.Click += (_, _) => QueueWindowAction(entry.Item.Window, this.windowActions.Restore);
-        menu.Opening += (_, e) =>
-        {
-            if (stopping) { e.Cancel = true; return; }
-            minimize.Visible = !entry.Item.Window.IsMinimized;
-            restore.Visible = entry.Item.Window.IsMinimized;
-            bool busy = actionsInFlight.ContainsKey(new WindowIdentity(entry.Item.Window.Id, entry.Item.Window.ProcessId));
-            activate.Enabled = minimize.Enabled = restore.Enabled = !busy;
-        };
-        button.ContextMenuStrip = menu;
-        button.AccessibleName = $"Ventana: {item.Label}";
-        button.Click += (_, _) => { if (item.CanActivate) ActivateItem(item); };
-        windows.Add(key, entry);
-        row.Controls.Add(button);
-        UpdateWindowButton(entry);
-        LoadWindowIcon(key, entry);
-    }
-
-    private void RemoveWindow(TrackedWindow window)
-    {
-        var key = new WindowIdentity(window.Id, window.ProcessId);
-        if (!windows.Remove(key, out var entry)) return;
-        toolTips.SetToolTip(entry.Button, null);
-        entry.Button.Image?.Dispose();
-        entry.Button.Image = null;
-        entry.Item.Dispose();
-        entry.Button.ContextMenuStrip = null;
-        entry.Menu.Dispose();
-        row.Controls.Remove(entry.Button);
-        entry.Button.Dispose();
-    }
-
-    private void UpdateWindowButton(WindowEntry entry)
-    {
-        var palette = theme.Colors;
-        var surface = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(palette.Button);
-        var ink = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(palette.Text);
-        int gap = LogicalToDeviceUnits(theme.Layout.Gap);
-        int iconSize = LogicalToDeviceUnits(theme.Layout.IconSize);
-        int height = iconSize + LogicalToDeviceUnits(12) + (ShowLabels ? Font.Height : 0);
-        var margin = new Padding(gap / 2, gap / 2, gap - gap / 2, gap - gap / 2);
-        UpdateWindowEntry(entry, surface, ink, margin, height, iconSize, theme.Layout.ButtonWidth, refreshIcon: entry.Button.Image is null || entry.Button.Image.Width != iconSize);
-    }
-
-    private void UpdateWindowEntry(WindowEntry entry, Color surface, Color ink, Padding margin, int height,
-        int iconSize, int buttonWidth, bool refreshIcon)
-    {
-        var window = entry.Item.Window;
-        var button = entry.Button;
-        string title = entry.Item.Label;
-        button.Visible = true;
-        button.Text = ShowLabels ? Ellipsize(title + (window.IsMinimized ? " · minimizada" : string.Empty), LogicalToDeviceUnits(180)) : string.Empty;
-        int width = appBarRegistered ? AppBarControlWidth(margin) : ShowLabels ? Math.Max(LogicalToDeviceUnits(buttonWidth),
-            TextRenderer.MeasureText(button.Text, Font, new Size(LogicalToDeviceUnits(180), int.MaxValue), TextFormatFlags.EndEllipsis).Width + LogicalToDeviceUnits(8))
-            : iconSize + LogicalToDeviceUnits(16);
-        button.MinimumSize = new Size(appBarRegistered ? width : ShowLabels ? LogicalToDeviceUnits(buttonWidth) : width, 0);
-        button.Size = new Size(width, height);
-        button.Margin = margin;
-        button.FlatStyle = highContrast ? FlatStyle.Standard : FlatStyle.Flat;
-        button.BackColor = surface;
-        button.ForeColor = window.IsMinimized && !highContrast ? BarAppearance.Mix(surface, ink, 62) : ink;
-        button.UseVisualStyleBackColor = highContrast;
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = BarAppearance.Mix(surface, ink, 10);
-        button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(surface, ink, 22);
-        var border = window.IsActive ? SystemColors.Highlight : BarAppearance.Mix(surface, ColorTranslator.FromHtml(theme.Colors.Border), 24);
-        button.SetOutline(BackColor, border, ink);
-        button.IsActiveWindow = window.IsActive;
-        button.IsMinimizedWindow = window.IsMinimized;
-        button.AccessibleName = $"Ventana: {title}";
-        button.AccessibleDescription = $"{title}{(window.IsMinimized ? " (minimizada)" : window.IsActive ? " (activa)" : string.Empty)}. Solo visualización.";
-        toolTips.SetToolTip(button, $"{title}{(window.IsMinimized ? " (minimizada)" : window.IsActive ? " (activa)" : string.Empty)}");
-        if (refreshIcon)
-        {
-            var previous = button.Image;
-            button.Image = entry.Item.CreateIcon(icons, profile, theme, iconSize);
-            previous?.Dispose();
-        }
-    }
-
-    private void LoadWindowIcon(WindowIdentity key, WindowEntry entry)
-    {
-        if (Interlocked.Increment(ref activeIconLoads) > 2)
-        {
-            Interlocked.Decrement(ref activeIconLoads);
-            return;
-        }
-        nint handle = entry.Item.Window.Id;
+        var key = target.Instance;
         var token = backgroundWork.Token;
-        _ = Task.Run(() => WindowIconProvider.TryLoad(handle, token), token).ContinueWith(task =>
-        {
-            Interlocked.Decrement(ref activeIconLoads);
-            if (task.Status != TaskStatus.RanToCompletion || task.Result is not Bitmap icon) return;
-            lock (iconGate)
-            {
-                if (stopping || token.IsCancellationRequested) { icon.Dispose(); return; }
-                pendingWindowIcons.TryAdd(icon, 0);
-            }
-            try
-            {
-                BeginInvoke(() =>
-                {
-                    if (!pendingWindowIcons.TryRemove(icon, out _)) return;
-                    if (stopping || IsDisposed || Disposing || !windows.TryGetValue(key, out var current) || current != entry)
-                    {
-                        icon.Dispose();
-                        return;
-                    }
-                    entry.Item.SetIcon(icon);
-                    entry.Button.Image?.Dispose();
-                    entry.Button.Image = null;
-                    UpdateWindowButton(entry);
-                    FitToArea(Screen.FromControl(this).WorkingArea);
-                    PositionDock();
-                });
-            }
-            catch (InvalidOperationException)
-            {
-                if (pendingWindowIcons.TryRemove(icon, out _)) icon.Dispose();
-            }
-        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-    }
-
-    private void QueueWindowAction(TrackedWindow target, Func<TrackedWindow, WindowActionResult> action)
-    {
-        var key = new WindowIdentity(target.Id, target.ProcessId);
         if (stopping || !actionsInFlight.TryAdd(key, 0)) return;
         _ = Task.Run(() =>
         {
-            try { return action(target); }
+            try
+            {
+                var current = windowTracker.Snapshot.FirstOrDefault(w => w.Instance == key && w.Application == target.Application);
+                return current == null || token.IsCancellationRequested
+                    ? new WindowActionResult(WindowActionStatus.WindowUnavailable) : action(current);
+            }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or
                 DllNotFoundException or EntryPointNotFoundException or System.Runtime.InteropServices.ExternalException)
             { return new WindowActionResult(WindowActionStatus.Failed); }
-        }, backgroundWork.Token).ContinueWith(task =>
+        }, token).ContinueWith(task =>
         {
             actionsInFlight.TryRemove(key, out _);
             if (task.Status != TaskStatus.RanToCompletion || stopping || !IsHandleCreated) return;
@@ -609,7 +443,7 @@ internal sealed class DockForm : Form
                     if (task.Result.Status is WindowActionStatus.WindowUnavailable or WindowActionStatus.WindowChanged or WindowActionStatus.NotEligible)
                         windowTracker.Reconcile();
                     if ((task.Result.Status is WindowActionStatus.ForegroundDenied or WindowActionStatus.Failed) &&
-                        windows.TryGetValue(key, out var current))
+                        groupEntries.TryGetValue(groupKey, out var current) && current.Item.Group.Windows.Any(w => w.Instance == key))
                     {
                         string message = task.Result.Status == WindowActionStatus.ForegroundDenied
                             ? "Windows no permitió cambiar el foco." : "No se pudo realizar la acción sobre esta ventana.";
@@ -621,15 +455,15 @@ internal sealed class DockForm : Form
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
-    private string Ellipsize(string value, int width)
+    internal static string Ellipsize(string value, int width, Font font)
     {
-        if (TextRenderer.MeasureText(value, Font).Width <= width) return value;
+        if (TextRenderer.MeasureText(value, font).Width <= width) return value;
         const string ellipsis = "…";
         int low = 0, high = value.Length;
         while (low < high)
         {
             int mid = (low + high + 1) / 2;
-            if (TextRenderer.MeasureText(value[..mid] + ellipsis, Font).Width <= width) low = mid;
+            if (TextRenderer.MeasureText(value[..mid] + ellipsis, font).Width <= width) low = mid;
             else high = mid - 1;
         }
         return value[..low] + ellipsis;
@@ -653,6 +487,7 @@ internal sealed class DockForm : Form
         windowTracker.TrackingError -= OnTrackingError;
         backgroundWork.Cancel();
         windowTracker.Dispose();
+        ApplicationGroups.Dispose();
     }
 
     private void OnDockFormClosing(object? sender, FormClosingEventArgs e)
@@ -796,21 +631,13 @@ internal sealed class DockForm : Form
             StopWindowTracking();
             backgroundWork.Dispose();
             settingsMenu.Dispose();
+            foreach (var key in groupEntries.Keys.ToArray()) RemoveGroup(key);
             toolTips.Dispose();
             foreach (var (_, button) in launchers)
             {
                 button.Image?.Dispose();
                 button.Image = null;
             }
-            foreach (var entry in windows.Values)
-            {
-                entry.Button.Image?.Dispose();
-                entry.Button.Image = null;
-                entry.Button.ContextMenuStrip = null;
-                entry.Menu.Dispose();
-                entry.Item.Dispose();
-            }
-            windows.Clear();
         }
         base.Dispose(disposing);
     }

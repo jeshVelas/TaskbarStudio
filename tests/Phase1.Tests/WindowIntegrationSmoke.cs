@@ -5,7 +5,7 @@ using WindowActions;
 
 namespace Phase1.Tests;
 
-internal static class WindowIntegrationSmoke
+internal static partial class WindowIntegrationSmoke
 {
     internal static void Run(string dir)
     {
@@ -23,17 +23,18 @@ internal static class WindowIntegrationSmoke
         var note = WindowButtons(dock).Single();
         Program.Check(note.Image is not null && note.AccessibleName!.Contains("Document - Notepad"), "Window presentation/icon fallback");
         Program.Check(!note.IsActiveWindow && note.AccessibleDescription!.Contains("Document - Notepad"), "Window started with wrong state");
-        Program.Check(note.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(item => item.Text)
+        note.ContextMenuStrip!.Show(note, Point.Empty);
+        Program.Check(note.ContextMenuStrip.Items.Cast<ToolStripItem>().Select(item => item.Text)
             .SequenceEqual(["Activar", "Minimizar", "Restaurar"]), "Window context menu entries");
+        note.ContextMenuStrip.Close();
         note.PerformClick();
         WaitFor(() => actions.Activated.Count == 1, "Left click did not request activation");
         Program.Check(actions.Activated.Single().Id == (nint)0x501, "Activation targeted a different window");
         Pump(30);
+        note.ContextMenuStrip.Show(note, Point.Empty);
         note.ContextMenuStrip.Items.Cast<ToolStripItem>().Single(item => item.Text == "Minimizar").PerformClick();
+        note.ContextMenuStrip.Close();
         WaitFor(() => actions.Minimized.Count == 1, "Context menu did not request minimization");
-        Pump(30);
-        note.ContextMenuStrip.Items.Cast<ToolStripItem>().Single(item => item.Text == "Restaurar").PerformClick();
-        WaitFor(() => actions.Restored.Count == 1, "Context menu did not request restoration");
 
         source.Emit(new WindowSignal(WindowSignalKind.Create, (nint)0x501));
         Pump(150);
@@ -47,6 +48,10 @@ internal static class WindowIntegrationSmoke
         source.Emit(new WindowSignal(WindowSignalKind.MinimizeStart, (nint)0x501));
         WaitFor(() => WindowButtons(dock).Single().IsMinimizedWindow &&
             WindowButtons(dock).Single().AccessibleDescription!.Contains("minimizada"), "Minimized marker did not update");
+        note.ContextMenuStrip.Show(note, Point.Empty);
+        note.ContextMenuStrip.Items.Cast<ToolStripItem>().Single(item => item.Text == "Restaurar").PerformClick();
+        note.ContextMenuStrip.Close();
+        WaitFor(() => actions.Restored.Count == 1, "Context menu did not request restoration");
 
         platform.Set([Candidate(0x501, "Document - Notepad (edited)", 501, false)], 0);
         source.Emit(new WindowSignal(WindowSignalKind.NameChange, (nint)0x501));
@@ -63,10 +68,23 @@ internal static class WindowIntegrationSmoke
             .Prepend(Candidate(0x501, "Document - Notepad (edited)", 501, false)).ToArray();
         platform.Set(manyWindows, 0);
         source.Emit(new WindowSignal(WindowSignalKind.Show, (nint)0x510));
-        WaitFor(() => WindowButtons(dock).Length == 17, "Additional windows were not reconciled");
+        WaitFor(() => note.OpenWindowCount == 17, "Window count did not reach 17");
+        Program.Check(WindowButtons(dock).Single() == note, "Adding members replaced or duplicated the group button");
+        note.PerformClick();
+        var picker = note.ContextMenuStrip;
+        Program.Check(picker.Visible && picker.Items.Count == 17 && Screen.FromControl(dock).WorkingArea.Contains(picker.Bounds),
+            "Group selector did not fit the screen or lost a member");
+        picker.Items[16].PerformClick();
+        picker.Close();
+        WaitFor(() => actions.Activated.Count == 2, "Selector did not activate a member");
+        Program.Check(actions.Activated.Last().Instance == tracker.Snapshot.Single(w => w.Id == manyWindows[16].Id).Instance,
+            "Selector targeted the wrong window instance");
         int widthLimit = Math.Min(Screen.FromControl(dock).WorkingArea.Width, 760 * dock.DeviceDpi / 96);
         Program.Check(dock.Width <= widthLimit, "Dock exceeded its bounded width with many windows");
 
+        platform.Set(manyWindows.Select(w => w with { Application = null }).ToArray(), 0);
+        source.RequestReconcile();
+        WaitFor(() => WindowButtons(dock).Length == 17, "Unknown identities must remain separate");
         var removedButtons = ObserveButtons(dock, note);
         platform.Set([], 0);
         source.Emit(new WindowSignal(WindowSignalKind.Destroy, (nint)0x501));
@@ -125,7 +143,7 @@ internal static class WindowIntegrationSmoke
     }
 
     private static BarButton[] WindowButtons(Control dock) => Descendants(dock).OfType<BarButton>()
-        .Where(button => button.Name.StartsWith("window_", StringComparison.Ordinal)).ToArray();
+        .Where(button => button.Tag is GroupBarItem item && !item.Group.IsPinned).ToArray();
 
     private static IEnumerable<Control> Descendants(Control parent) =>
         parent.Controls.Cast<Control>().SelectMany(child => Descendants(child).Prepend(child));
@@ -145,7 +163,7 @@ internal static class WindowIntegrationSmoke
 
     private static WindowCandidate Candidate(nint id, string title, int pid, bool minimized) =>
         new(id, id, title, pid, "test-app", true, minimized, false, false, false, false,
-            $@"C:\Apps\Test-{pid}.exe", (uint)pid);
+            @"C:\Apps\Test.exe", (uint)pid, WindowTracking.ApplicationIdentity.FromExecutable(@"C:\Apps\Test.exe"));
 
     private sealed class FakeActions : IWindowActionService
     {
@@ -163,7 +181,7 @@ internal static class WindowIntegrationSmoke
         private WindowCandidate[] candidates = [];
         private nint foreground;
         public nint GetForegroundWindow() { lock (gate) return foreground; }
-        public IEnumerable<WindowCandidate> EnumerateCandidates() { lock (gate) return candidates.ToArray(); }
+        public IEnumerable<WindowCandidate> EnumerateCandidates(WaitHandle? stop = null) { lock (gate) return candidates.ToArray(); }
         internal void Set(WindowCandidate[] value, nint active)
         {
             lock (gate) { candidates = value; foreground = active; }

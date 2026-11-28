@@ -14,7 +14,8 @@ public sealed record WindowCandidate(
     bool IsCloaked,
     bool IsOwnProcess,
     string? ExecutablePath = null,
-    uint ThreadId = 0);
+    uint ThreadId = 0,
+    ApplicationIdentity? Application = null);
 
 /// <summary>Filters top-level windows suitable for a future taskbar surface.</summary>
 public static class WindowEligibility

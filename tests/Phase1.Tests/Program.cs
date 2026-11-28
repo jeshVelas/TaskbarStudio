@@ -36,6 +36,17 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.SequenceEqual(["--grouping"]))
+        {
+            TestApplicationGroups();
+            Console.WriteLine($"{passed} grouping tests passed.");
+            return;
+        }
+        if (args.SequenceEqual(["--grouping-observe"]))
+        {
+            ObserveDesktopGroups();
+            return;
+        }
         if (args is ["--window-action-target", string title])
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -78,7 +89,7 @@ internal static partial class Program
             Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
-        if (args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
+        if (args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
             args.SequenceEqual(["--launch-smoke"]) || args is ["--verify-reopened-icon", _])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -86,6 +97,15 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
+            if (args[0] == "--group-smoke")
+            {
+                Test("Pinned groups, keyboard selector, stale instances and AppBar", WindowIntegrationSmoke.PinnedGroups);
+                Test("Temporary groups, 17 members, unknown identities and cleanup", WindowIntegrationSmoke.Run);
+                Test("Profile changes and pinned group order", DockSmoke.Profiles);
+                Test("Customized group icons and themes", DockSmoke.Icons);
+                Test("Floating surface keyboard, placement and overflow", DockSmoke.Surface);
+                return;
+            }
             if (args[0] == "--launch-smoke") { Test("Open the three Windows applications from the bar", DockSmoke.RealLaunch); return; }
             if (args[0] == "--window-integration")
             {
