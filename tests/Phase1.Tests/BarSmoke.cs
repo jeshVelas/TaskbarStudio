@@ -34,7 +34,7 @@ internal static partial class DockSmoke
     {
         string desktop = DesktopProbe.Snapshot();
         var profiles = new ProfileStore(dir);
-        using var dock = new DockForm(false, new ThemeCatalog(dir), profiles);
+        using var dock = CreateIsolatedDock(false, new ThemeCatalog(dir), profiles);
         dock.Show();
         Application.DoEvents();
         var area = Screen.FromControl(dock).WorkingArea;
@@ -86,7 +86,7 @@ internal static partial class DockSmoke
         Program.Check(dock.Location == DockPlacement.BottomCenter(area, dock.Size, dock.LogicalToDeviceUnits(10)), "Recenter");
         Program.Check(DesktopProbe.Snapshot() == desktop, "Bar changed Windows taskbar or work area");
         Program.Check(Key(buttons[0], Keys.Escape) && !dock.Visible, "Escape did not close bar");
-        using var reopened = new DockForm(false, new ThemeCatalog(dir), profiles);
+        using var reopened = CreateIsolatedDock(false, new ThemeCatalog(dir), profiles);
         reopened.Show();
         reopened.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Cerrar").PerformClick();
         Program.Check(!reopened.Visible, "Context menu did not close bar");
@@ -99,71 +99,84 @@ internal static partial class DockSmoke
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder name, int capacity);
-    [DllImport("user32.dll")] private static extern bool PostMessageW(nint window, int message, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent, EnumWindow callback, nint parameter);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, uint attribute, out int value, int size);
+    [DllImport("kernel32.dll")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFamilyName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, ref uint length, StringBuilder name);
 
-    private static List<nint> ApplicationWindows(string id, bool visibleOnly)
+    private static bool IsCalculatorProcess(nint window)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        using var handle = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        var family = new StringBuilder(128);
+        uint length = (uint)family.Capacity;
+        return !handle.IsInvalid && GetPackageFamilyName(handle, ref length, family) == 0 &&
+            family.ToString().Equals("Microsoft.WindowsCalculator_8wekyb3d8bbwe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static List<nint> ApplicationWindows(string id)
     {
         var found = new List<nint>();
         EnumWindows((hwnd, _) =>
         {
-            if (visibleOnly && !IsWindowVisible(hwnd)) return true;
+            if (!IsWindowVisible(hwnd) || DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) != 0 || cloaked != 0)
+                return true;
             var cls = new StringBuilder(128);
             GetClassName(hwnd, cls, cls.Capacity);
             var name = cls.ToString();
             if (id == "explorer" && name == "CabinetWClass" || id == "notepad" && name == "Notepad")
                 found.Add(hwnd);
-            else if (id == "calculator")
+            else if (id == "calculator" && name is "WinUIDesktopWin32WindowClass" or "ApplicationFrameWindow" or "Windows.UI.Core.CoreWindow")
             {
-                GetWindowThreadProcessId(hwnd, out int pid);
-                try
+                bool matches = IsCalculatorProcess(hwnd);
+                if (!matches && name == "ApplicationFrameWindow")
                 {
-                    using var process = Process.GetProcessById(pid);
-                    if (process.ProcessName.Equals("CalculatorApp", StringComparison.OrdinalIgnoreCase) &&
-                        name is "WinUIDesktopWin32WindowClass" or "ApplicationFrameWindow" or "Windows.UI.Core.CoreWindow")
-                        found.Add(hwnd);
+                    EnumChildWindows(hwnd, (child, _) =>
+                    {
+                        matches = IsCalculatorProcess(child);
+                        return !matches;
+                    }, 0);
                 }
-                catch (ArgumentException) { } // The observed window exited.
+                if (matches) found.Add(hwnd);
             }
             return true;
         }, 0);
         return found;
     }
 
-    // Opt-in interactive check. Only newly observed app windows are asked to close.
+    // Opt-in observation. Windows can reuse a user's existing application or host.
     internal static void RealLaunch(string dir)
     {
-        using var dock = new DockForm(false, new ThemeCatalog(dir), new ProfileStore(dir));
+        using var dock = CreateIsolatedDock(false, new ThemeCatalog(dir), new ProfileStore(dir));
         dock.Show();
+        var missing = new List<string>();
         foreach (var item in LauncherItem.BuiltIns)
         {
-            var before = ApplicationWindows(item.Id, visibleOnly: false).ToHashSet();
             var button = Descendants(dock).OfType<Button>().Single(b => b.Name == item.Id);
             dock.Activate();
             button.Focus();
-            Program.Check(Key(button, Keys.Enter), "Enter did not activate " + item.Label);
+            var before = ApplicationWindows(item.Id).ToHashSet();
+            nint previousForeground = GetForegroundWindow();
+            if (!Key(button, Keys.Enter)) { missing.Add(item.Label + " (Enter)"); continue; }
             var timer = Stopwatch.StartNew();
             nint opened = 0;
             while (opened == 0 && timer.Elapsed < TimeSpan.FromSeconds(10))
             {
                 Application.DoEvents();
-                var windows = ApplicationWindows(item.Id, visibleOnly: true);
-                opened = windows.FirstOrDefault(w => !before.Contains(w) || w == GetForegroundWindow());
+                var windows = ApplicationWindows(item.Id);
+                var foreground = GetForegroundWindow();
+                opened = windows.FirstOrDefault(w => !before.Contains(w) || (w == foreground && w != previousForeground));
                 if (opened == 0) Thread.Sleep(100);
             }
-            Program.Check(opened != 0, "Windows did not present " + item.Label);
-            if (!before.Contains(opened))
-            {
-                Program.Check(PostMessageW(opened, 0x10, 0, 0), "Close request failed for " + item.Label);
-                timer.Restart();
-                while (IsWindowVisible(opened) && timer.Elapsed < TimeSpan.FromSeconds(4))
-                {
-                    Application.DoEvents();
-                    Thread.Sleep(50);
-                }
-                Program.Check(!IsWindowVisible(opened), "New test window remained open for " + item.Label);
-            }
-            Console.WriteLine("PASS " + item.Label);
+            if (opened == 0) { missing.Add(item.Label); continue; }
+            var windowClass = new StringBuilder(128);
+            GetClassName(opened, windowClass, windowClass.Capacity);
+            GetWindowThreadProcessId(opened, out int pid);
+            Console.WriteLine($"PASS {item.Label} HWND=0x{opened:X} PID={pid} class={windowClass} " +
+                $"existing={before.Contains(opened)} observed_ms={timer.ElapsedMilliseconds}");
         }
         dock.Close();
+        Program.Check(missing.Count == 0, "Launch presentation unconfirmed: " + string.Join(", ", missing));
     }
 }

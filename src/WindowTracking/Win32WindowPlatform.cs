@@ -69,7 +69,11 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
         {
             try
             {
-                windows.Add(ReadCandidate(hwnd));
+                uint threadId = GetWindowThreadProcessId(hwnd, out uint pid);
+                // GetWindowTextW sends WM_GETTEXT synchronously to same-process windows.
+                // The dock's UI thread may already be waiting for this worker at shutdown.
+                if (threadId != 0 && pid != 0 && pid != Environment.ProcessId)
+                    windows.Add(ReadCandidate(hwnd, threadId, checked((int)pid)));
             }
             catch (Win32Exception) { }
             catch (InvalidOperationException) { }
@@ -82,11 +86,8 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
         return windows;
     }
 
-    private static WindowCandidate ReadCandidate(nint hwnd)
+    private static WindowCandidate ReadCandidate(nint hwnd, uint threadId, int processId)
     {
-        uint threadId = GetWindowThreadProcessId(hwnd, out uint rawProcessId);
-        if (threadId == 0 || rawProcessId == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
-
         int capacity = 256;
         var title = new StringBuilder(capacity);
         int length;
@@ -100,7 +101,6 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
         long extendedStyle = GetExtendedStyle(hwnd).ToInt64();
         bool cloaked = DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloakedValue, sizeof(int)) == 0 &&
             cloakedValue != 0;
-        int processId = checked((int)rawProcessId);
         var (processName, executablePath) = TryGetProcessIdentity(processId);
 
         return new WindowCandidate(hwnd, GetAncestor(hwnd, GaRoot), title.ToString(), processId,

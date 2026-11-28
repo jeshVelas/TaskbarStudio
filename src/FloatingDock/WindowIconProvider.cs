@@ -33,7 +33,7 @@ internal static class WindowIconProvider
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint icon);
 
-    internal static Bitmap? TryLoad(nint hwnd)
+    internal static Bitmap? TryLoad(nint hwnd, CancellationToken token)
     {
         if (hwnd == 0) return null;
         try
@@ -41,12 +41,14 @@ internal static class WindowIconProvider
             nint source = 0;
             foreach (nuint kind in new nuint[] { IconSmall2, IconSmall, IconBig })
             {
+                if (token.IsCancellationRequested) return null;
                 if (SendMessageTimeout(hwnd, WmGetIcon, kind, 0, SmtoBlock | SmtoAbortIfHung, 150, out var result) != 0 && result != 0)
                 {
                     source = result;
                     break;
                 }
             }
+            if (token.IsCancellationRequested) return null;
             if (source == 0) source = GetClassIcon(hwnd, GclpHiconSm);
             if (source == 0) source = GetClassIcon(hwnd, GclpHicon);
             if (source == 0) return null;

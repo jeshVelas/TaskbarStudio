@@ -10,6 +10,6 @@
     <ProjectReference Include="../../src/FloatingDock/FloatingDock.csproj" />
     <ProjectReference Include="../../src/WindowTracking/WindowTracking.csproj" />
     <ProjectReference Include="../../src/WindowActions/WindowActions.csproj" />
-    <ProjectReference Include="../../src/AppBarPrototype/AppBarPrototype.csproj" />
+    <ProjectReference Include="../../src/AppBarSupport/AppBarSupport.csproj" />
   </ItemGroup>
 </Project>

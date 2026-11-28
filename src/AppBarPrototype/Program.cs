@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using AppBarSupport;
 
 namespace AppBarPrototype;
 
@@ -65,7 +66,7 @@ internal sealed class PrototypeForm : Form
         if (!smoke) return;
         workBefore = Win32AppBarPlatform.ReadWorkArea();
         var taskbarAvailableBefore = Win32AppBarPlatform.ReadTaskbar(Handle, out taskbarBefore, out stateBefore);
-        if (!RegisterAppBar()) { Console.WriteLine("AppBar registration/position rejected by Windows."); Close(); return; }
+        if (!RegisterAppBar()) { Program.WriteDiagnostic("AppBar registration/position rejected by Windows."); Close(); return; }
         Program.WriteDiagnostic($"Registered=true; work-before={workBefore}; work-during={Win32AppBarPlatform.ReadWorkArea()}; bar-before={(taskbarAvailableBefore ? taskbarBefore.ToString() : "unavailable")}; state={stateBefore}; appbar={appBar.ActualBounds}");
         var timer = new System.Windows.Forms.Timer { Interval = 1800 };
         timer.Tick += (_, _) => { timer.Stop(); var removed = UnregisterAppBar(); var workAfter = Win32AppBarPlatform.ReadWorkArea(); var taskbarAvailableAfter = Win32AppBarPlatform.ReadTaskbar(Handle, out var barAfter, out var stateAfter); Program.WriteDiagnostic($"Removed={removed}; work-after={workAfter}; bar-after={(taskbarAvailableAfter ? barAfter.ToString() : "unavailable")}; state-after={stateAfter}; work-restored={workAfter == workBefore}; original-taskbar-unchanged={taskbarAvailableBefore && taskbarAvailableAfter && barAfter == taskbarBefore && stateAfter == stateBefore}"); timer.Dispose(); if (removed) Close(); };
@@ -78,7 +79,14 @@ internal sealed class PrototypeForm : Form
         try
         {
             if (!appBar.Start(CallbackMessage, Screen.FromHandle(Handle).Bounds))
-            { status.Text = "Windows rechazó el registro o la geometría."; return false; }
+            {
+                registered = appBar.IsRegistered;
+                toggle.Text = registered ? "Retirar AppBar" : "Registrar AppBar";
+                status.Text = registered
+                    ? "Falló la geometría, pero el registro sigue activo; retire AppBar para reintentar."
+                    : "Windows rechazó el registro o la geometría.";
+                return false;
+            }
             registered = true; toggle.Text = "Retirar AppBar";
             status.Text = $"Registrada: {appBar.ActualBounds}";
             return true;

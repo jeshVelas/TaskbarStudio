@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Threading;
-
 namespace WindowTracking;
 
 /// <summary>
@@ -9,16 +6,15 @@ namespace WindowTracking;
 /// </summary>
 public sealed class WindowTracker : IDisposable
 {
-    private const int QueueCapacity = 1024;
     private readonly WindowEnumerator enumerator;
     private readonly IWindowEventSource eventSource;
-    private readonly ConcurrentQueue<WindowSignal> pending = new();
     private readonly AutoResetEvent signalReady = new(false);
     private readonly ManualResetEvent stop = new(false);
     private readonly object lifecycle = new();
     private readonly Dictionary<WindowKey, TrackedWindow> current = [];
     private Thread? hookThread;
     private Thread? consumerThread;
+    private int workers;
     private bool disposed;
 
     private readonly record struct WindowKey(nint Id, int ProcessId);
@@ -49,6 +45,7 @@ public sealed class WindowTracker : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (hookThread is { IsAlive: true } || consumerThread is { IsAlive: true }) return;
             stop.Reset();
+            workers = 2;
             consumerThread = new Thread(Consume) { IsBackground = true, Name = "Taskbar Studio window state" };
             hookThread = new Thread(RunHooks) { IsBackground = true, Name = "Taskbar Studio window events" };
             consumerThread.Start();
@@ -56,8 +53,12 @@ public sealed class WindowTracker : IDisposable
         }
     }
 
-    /// <summary>Schedules a one-shot full enumeration on the hook thread.</summary>
-    public void Reconcile() => Enqueue(new WindowSignal(WindowSignalKind.Reconcile, 0));
+    /// <summary>Schedules a snapshot. Signals received during a read request one more pass.</summary>
+    public void Reconcile()
+    {
+        lock (lifecycle)
+            if (!disposed) signalReady.Set();
+    }
 
     private void RunHooks()
     {
@@ -72,49 +73,39 @@ public sealed class WindowTracker : IDisposable
         finally
         {
             stop.Set();
-            signalReady.Set();
+            WorkerFinished();
         }
     }
 
     private void Consume()
     {
-        while (!stop.WaitOne(0) || !pending.IsEmpty)
+        WaitHandle[] wake = [stop, signalReady];
+        try
         {
-            signalReady.WaitOne(100);
-            while (pending.TryDequeue(out var signal))
+            while (WaitHandle.WaitAny(wake) == 1)
             {
-                try { Process(signal); }
+                try { Process(); }
                 catch (Exception ex) { TrackingError?.Invoke(this, ex); }
             }
         }
+        finally { WorkerFinished(); }
     }
 
     private void OnSignal(WindowSignal signal)
     {
         if (signal.Kind == WindowSignalKind.Reconcile && Snapshot.Count == 0)
             Started?.Invoke(this, EventArgs.Empty);
-        Enqueue(signal);
+        Reconcile();
     }
 
-    private void Enqueue(WindowSignal signal)
-    {
-        if (stop.WaitOne(0)) return;
-        if (pending.Count >= QueueCapacity)
-        {
-            while (pending.TryDequeue(out _)) { }
-            signal = new WindowSignal(WindowSignalKind.Reconcile, 0);
-        }
-        pending.Enqueue(signal);
-        signalReady.Set();
-    }
-
-    private void Process(WindowSignal signal)
+    private void Process()
     {
         var snapshot = enumerator.Enumerate();
         var next = snapshot.ToDictionary(window => new WindowKey(window.Id, window.ProcessId));
         WindowChange change;
         lock (lifecycle)
         {
+            if (disposed) return;
             var added = next.Where(pair => !current.ContainsKey(pair.Key)).Select(pair => pair.Value).ToArray();
             var removed = current.Where(pair => !next.ContainsKey(pair.Key)).Select(pair => pair.Value).ToArray();
             var updated = next.Where(pair => current.TryGetValue(pair.Key, out var old) && old != pair.Value)
@@ -137,14 +128,24 @@ public sealed class WindowTracker : IDisposable
             disposed = true;
             stop.Set();
             eventSource.Dispose();
-            signalReady.Set();
+            current.Clear();
+            if (workers == 0) ReleaseWaitHandles();
             hookWorker = hookThread;
             consumerWorker = consumerThread;
         }
-        if (hookWorker != Thread.CurrentThread) hookWorker?.Join(TimeSpan.FromSeconds(3));
-        signalReady.Set();
-        if (consumerWorker != Thread.CurrentThread) consumerWorker?.Join(TimeSpan.FromSeconds(3));
-        eventSource.Dispose();
+        if (hookWorker == Thread.CurrentThread || consumerWorker == Thread.CurrentThread) return;
+        hookWorker?.Join(TimeSpan.FromSeconds(3));
+        consumerWorker?.Join(TimeSpan.FromSeconds(3));
+    }
+
+    private void WorkerFinished()
+    {
+        lock (lifecycle)
+            if (--workers == 0 && disposed) ReleaseWaitHandles();
+    }
+
+    private void ReleaseWaitHandles()
+    {
         signalReady.Dispose();
         stop.Dispose();
     }

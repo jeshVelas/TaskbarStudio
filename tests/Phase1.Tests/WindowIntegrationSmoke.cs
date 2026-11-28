@@ -67,14 +67,61 @@ internal static class WindowIntegrationSmoke
         int widthLimit = Math.Min(Screen.FromControl(dock).WorkingArea.Width, 760 * dock.DeviceDpi / 96);
         Program.Check(dock.Width <= widthLimit, "Dock exceeded its bounded width with many windows");
 
+        var removedButtons = ObserveButtons(dock, note);
         platform.Set([], 0);
         source.Emit(new WindowSignal(WindowSignalKind.Destroy, (nint)0x501));
         WaitFor(() => WindowButtons(dock).Length == 0, "Closed windows remained after reconciliation");
+        Pump(50);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Program.Check(removedButtons.All(reference => !reference.IsAlive),
+            $"Dock retained {removedButtons.Count(reference => reference.IsAlive)} of {removedButtons.Length} closed window buttons");
         // Queue another state change and close immediately to exercise pending UI dispatch cleanup.
         platform.Set([Candidate(0x503, "Pending close", 503, false)], 0);
         source.Emit(new WindowSignal(WindowSignalKind.Create, (nint)0x503));
         dock.Close();
         Program.Check(source.Disposed && !tracker.IsRunning, "Dock did not stop its tracker");
+    }
+
+    // Keep the temporary array of strong references out of the collecting stack frame.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference[] ObserveButtons(Control dock, Button except) =>
+        WindowButtons(dock).Where(button => button != except).Select(button => new WeakReference(button)).ToArray();
+
+    internal static void QueuedActionAtClose(string dir)
+    {
+        var platform = new FakePlatform();
+        platform.Set([Candidate(0x601, "Owned test", 601, false)], 0);
+        var actions = new FakeActions();
+        using var tracker = new WindowTracker(new WindowEnumerator(platform, []), new FakeSource());
+        using var dock = new DockForm(false, new ThemeCatalog(dir), new ProfileStore(dir), windowTracker: tracker, windowActions: actions);
+        dock.Show();
+        WaitFor(() => WindowButtons(dock).Length == 1, "Test button missing");
+        ThreadPool.GetMinThreads(out int min, out int minIo);
+        ThreadPool.GetMaxThreads(out int max, out int maxIo);
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            Program.Check(ThreadPool.SetMinThreads(1, minIo) && ThreadPool.SetMaxThreads(1, maxIo), "Test pool setup failed");
+            var blocker = Task.Run(() => { entered.Set(); release.Wait(); });
+            Program.Check(entered.Wait(3000), "Test worker did not start");
+            WindowButtons(dock).Single().PerformClick();
+            dock.Close();
+            release.Set();
+            blocker.GetAwaiter().GetResult();
+            // The only worker must run all earlier globally queued tasks before this marker.
+            using var drained = new ManualResetEventSlim();
+            ThreadPool.QueueUserWorkItem(_ => drained.Set(), (object?)null, preferLocal: false);
+            Program.Check(drained.Wait(3000) && actions.Activated.Count == 0, "Window action ran after dock closed");
+        }
+        finally
+        {
+            release.Set();
+            ThreadPool.SetMaxThreads(max, maxIo);
+            ThreadPool.SetMinThreads(min, minIo);
+        }
     }
 
     private static BarButton[] WindowButtons(Control dock) => Descendants(dock).OfType<BarButton>()
@@ -102,12 +149,12 @@ internal static class WindowIntegrationSmoke
 
     private sealed class FakeActions : IWindowActionService
     {
-        internal List<TrackedWindow> Activated { get; } = [];
-        internal List<TrackedWindow> Minimized { get; } = [];
-        internal List<TrackedWindow> Restored { get; } = [];
-        public WindowActionResult Activate(TrackedWindow window) { Activated.Add(window); return new(WindowActionStatus.Accepted); }
-        public WindowActionResult Minimize(TrackedWindow window) { Minimized.Add(window); return new(WindowActionStatus.Accepted); }
-        public WindowActionResult Restore(TrackedWindow window) { Restored.Add(window); return new(WindowActionStatus.Accepted); }
+        internal System.Collections.Concurrent.ConcurrentQueue<TrackedWindow> Activated { get; } = new();
+        internal System.Collections.Concurrent.ConcurrentQueue<TrackedWindow> Minimized { get; } = new();
+        internal System.Collections.Concurrent.ConcurrentQueue<TrackedWindow> Restored { get; } = new();
+        public WindowActionResult Activate(TrackedWindow window) { Activated.Enqueue(window); return new(WindowActionStatus.Accepted); }
+        public WindowActionResult Minimize(TrackedWindow window) { Minimized.Enqueue(window); return new(WindowActionStatus.Accepted); }
+        public WindowActionResult Restore(TrackedWindow window) { Restored.Enqueue(window); return new(WindowActionStatus.Accepted); }
     }
 
     private sealed class FakePlatform : IWindowPlatform

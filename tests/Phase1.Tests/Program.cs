@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Personalization;
-using AppBarPrototype;
+using AppBarSupport;
 
 namespace Phase1.Tests;
 
@@ -52,6 +52,30 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Test("Real Win32 activation, minimize, restore and stale-window handling", WindowActionLiveSmoke.Run);
+            return;
+        }
+        if (args.SequenceEqual(["--resource-smoke"]))
+        {
+            TestTrackerResources();
+            Test("Native snapshot skips the dock's own UI thread", _ => CheckOwnWindowQuery());
+            Test("Icon lookup stops between native messages", _ => CheckIconCancellation());
+            Test("Closing cancels a queued window action", WindowIntegrationSmoke.QueuedActionAtClose);
+            return;
+        }
+        if (args.SequenceEqual(["--measure-profile-appbar"]))
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Temporary profile and real Shell work-area recovery", DockSmoke.MeasureProfileAppBar);
+            return;
+        }
+        if (args.SequenceEqual(["--appbar-mode-smoke"]))
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
         if (args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
@@ -252,6 +276,7 @@ internal static partial class Program
         TestIcons();
         TestWindowTracker();
         TestWindowActions();
+        Test("FloatingDock mode transitions, retry, session-only startup and close cleanup", DockPositionModeTests.Run);
         Test("Bar placement at 96, 120, 144, 192 and 288 DPI and fixed launcher identities", _ =>
         {
             foreach (int dpi in new[] { 96, 120, 144, 192, 288 })
@@ -269,7 +294,7 @@ internal static partial class Program
             Check(items.Select(i => i.Id).SequenceEqual(["notepad", "calculator", "explorer"]), "Launcher IDs");
             Check(items.All(i => Path.IsPathFullyQualified(i.Target) && File.Exists(i.Target)), "Missing launcher targets");
         });
-        Test("AppBar registration, negotiation, rejection and reversible removal", _ => AppBarProtocolTests.Run());
+        Test("AppBar registration, transition, negotiation, rejection and removal retry", _ => AppBarSupportTests.Run());
         Console.WriteLine($"{passed} test groups passed.");
     }
 }

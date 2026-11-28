@@ -1,11 +1,36 @@
 using FloatingDock;
 using Personalization;
+using AppBarSupport;
+using WindowTracking;
 using System.Diagnostics;
 
 namespace Phase1.Tests;
 
 internal static partial class DockSmoke
 {
+    internal static DockForm CreateIsolatedDock(bool loadTest, ThemeCatalog themes, ProfileStore profiles,
+        IReadOnlyList<IBarItem>? items = null, IAppBarPlatform? appBarPlatform = null) =>
+        new(loadTest, themes, profiles, items,
+            new WindowTracker(new WindowEnumerator(new EmptyWindowPlatform(), []), new EmptyWindowEventSource()),
+            appBarPlatform: appBarPlatform);
+
+    private sealed class EmptyWindowPlatform : IWindowPlatform
+    {
+        public nint GetForegroundWindow() => 0;
+        public IEnumerable<WindowCandidate> EnumerateCandidates() => [];
+    }
+
+    private sealed class EmptyWindowEventSource : IWindowEventSource
+    {
+        public void Run(Action<WindowSignal> onSignal, WaitHandle stop)
+        {
+            onSignal(new WindowSignal(WindowSignalKind.Reconcile, 0));
+            stop.WaitOne();
+        }
+        public void RequestReconcile() { }
+        public void Dispose() { }
+    }
+
     private static IEnumerable<Control> Descendants(Control parent) =>
         parent.Controls.Cast<Control>().SelectMany(c => Descendants(c).Prepend(c));
 
@@ -13,7 +38,7 @@ internal static partial class DockSmoke
     {
         var catalog = new ThemeCatalog(dir);
         var profiles = new ProfileStore(dir);
-        using (var dock = new DockForm(false, catalog, profiles))
+        using (var dock = CreateIsolatedDock(false, catalog, profiles))
         {
             dock.Show();
             var buttons = Descendants(dock).OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
@@ -33,7 +58,7 @@ internal static partial class DockSmoke
             buttons[^1].PerformClick();
             Program.Check(!dock.Visible, "Close");
         }
-        using var reopened = new DockForm(false, catalog, new ProfileStore(dir));
+        using var reopened = CreateIsolatedDock(false, catalog, new ProfileStore(dir));
         reopened.Show();
         var first = Descendants(reopened).OfType<Button>().First();
         Program.Check(first.Image!.Width == reopened.LogicalToDeviceUnits(catalog.Load("minimal-light").Layout.IconSize), "Restored on startup");
@@ -67,7 +92,7 @@ internal static partial class DockSmoke
     {
         var store = new ProfileStore(dir);
         var catalog = new ThemeCatalog(dir);
-        using (var dock = new DockForm(false, catalog, store))
+        using (var dock = CreateIsolatedDock(false, catalog, store))
         {
             dock.Show();
             Edit(dock, false, dialog =>
@@ -89,7 +114,7 @@ internal static partial class DockSmoke
             Program.Check(store.LoadActive().Name == "Trabajo", "Renamed profile not active");
             dock.Close();
         }
-        using var reopened = new DockForm(false, catalog, store);
+        using var reopened = CreateIsolatedDock(false, catalog, store);
         reopened.Show();
         CheckCalculatorOnly(reopened);
         void SwitchToDefault(ThemeSettings dialog)
@@ -111,7 +136,8 @@ internal static partial class DockSmoke
         var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
         Program.Check(visible.Length == 2 && visible.Any(b => b.Text == "Cerrar") &&
             visible.Any(b => b.Text == "" && b.AccessibleName == "Calculadora" && b.Image != null),
-            "Wrong launchers, captions or accessible names");
+            $"Wrong launchers, captions or accessible names: count={visible.Length}; " +
+            string.Join(" | ", visible.Select(button => $"text='{button.Text}', name='{button.AccessibleName}', image={button.Image is not null}")));
     }
 
     internal static void Icons(string dir)
@@ -131,7 +157,7 @@ internal static partial class DockSmoke
                 "Import did not update preview");
         }
         int original;
-        using (var dock = new DockForm(false, catalog, store))
+        using (var dock = CreateIsolatedDock(false, catalog, store))
         {
             dock.Show();
             original = Calculator(dock);
@@ -143,7 +169,7 @@ internal static partial class DockSmoke
             dock.Close();
         }
         VerifyInFreshProcess(dir);
-        using var reopened = new DockForm(false, catalog, new ProfileStore(dir));
+        using var reopened = CreateIsolatedDock(false, catalog, new ProfileStore(dir));
         reopened.Show();
         Program.Check(Calculator(reopened) == Color.Magenta.ToArgb(), "Lost icon after restart");
         void SelectProfile(ThemeSettings dialog, string name)
@@ -183,7 +209,7 @@ internal static partial class DockSmoke
 
     internal static void VerifyReopenedIcon(string dir)
     {
-        using var dock = new DockForm(false, new ThemeCatalog(dir), new ProfileStore(dir));
+        using var dock = CreateIsolatedDock(false, new ThemeCatalog(dir), new ProfileStore(dir));
         dock.Show();
         var button = Descendants(dock).OfType<Button>().Single(b => b.AccessibleName == "Calculadora");
         Program.Check(Program.Center(button.Image!) == Color.Magenta.ToArgb(), "Wrong icon after process restart");

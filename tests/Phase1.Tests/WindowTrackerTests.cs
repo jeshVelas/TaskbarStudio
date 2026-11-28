@@ -72,6 +72,122 @@ internal static partial class Program
         Check(condition(), message);
     }
 
+    private static void TestTrackerResources()
+    {
+        Test("One pending snapshot for a burst during enumeration", _ =>
+        {
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            using var excess = new ManualResetEventSlim();
+            int reads = 0;
+            var platform = new CountingPlatform(() =>
+            {
+                int read = Interlocked.Increment(ref reads);
+                if (read > 2) excess.Set();
+                if (read != 1) return;
+                entered.Set();
+                if (!release.Wait(2000)) throw new TimeoutException("Enumeration gate");
+            });
+            using var tracker = new WindowTracker(new WindowEnumerator(platform, []), new FakeWindowEventSource());
+            tracker.Start();
+            Check(entered.Wait(2000), "First enumeration did not start");
+            for (int i = 0; i < 24; i++) tracker.Reconcile();
+            release.Set();
+            WaitUntil(() => Volatile.Read(ref reads) >= 2, "Lost signal during enumeration");
+            excess.Wait(200);
+            tracker.Dispose();
+            Check(reads == 2, $"One initial read + 24 signals produced {reads} enumerations");
+        });
+        Test("Close from a tracking callback and ignore late reconciliation", _ =>
+        {
+            using var returned = new ManualResetEventSlim();
+            var source = new FakeWindowEventSource();
+            var platform = new FakeWindowPlatform();
+            platform.Set([Candidate(1, "Owned", false)], 0);
+            using var tracker = new WindowTracker(new WindowEnumerator(platform, []), source);
+            Thread? consumer = null;
+            tracker.Changed += (_, _) =>
+            {
+                consumer = Thread.CurrentThread;
+                tracker.Dispose();
+                returned.Set();
+            };
+            tracker.Start();
+            Check(returned.Wait(4000) && consumer!.Join(2000), "Consumer did not finish callback shutdown");
+            tracker.Reconcile();
+            Check(source.Disposed && tracker.Snapshot.Count == 0, "Closed tracker retained window state");
+        });
+        Test("A slow enumeration can finish safely after the close timeout", _ =>
+        {
+            using var entered = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            Thread? worker = null;
+            var platform = new CountingPlatform(() =>
+            {
+                worker = Thread.CurrentThread;
+                entered.Set();
+                release.Wait();
+            });
+            using var tracker = new WindowTracker(new WindowEnumerator(platform, []), new FakeWindowEventSource());
+            int published = 0;
+            tracker.Changed += (_, _) => Interlocked.Increment(ref published);
+            tracker.Start();
+            try
+            {
+                Check(entered.Wait(2000), "Read did not start");
+                tracker.Dispose();
+                tracker.Reconcile();
+            }
+            finally { release.Set(); }
+            Check(worker!.Join(2000) && published == 0 && tracker.Snapshot.Count == 0, "Late read published after shutdown");
+        });
+    }
+
+    private sealed class CountingPlatform(Action onRead) : IWindowPlatform
+    {
+        public nint GetForegroundWindow() => 0;
+        public IEnumerable<WindowCandidate> EnumerateCandidates() { onRead(); return [Candidate(2, "Test", false)]; }
+    }
+
+    private sealed class MessageProbe : Form
+    {
+        public int TitleQueries, IconQueries;
+        public Action? OnIconQuery;
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x000D) TitleQueries++;
+            if (m.Msg == 0x007F)
+            {
+                IconQueries++;
+                OnIconQuery?.Invoke();
+                m.Result = 0;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    private static void CheckOwnWindowQuery()
+    {
+        using var form = new MessageProbe();
+        _ = form.Handle;
+        var enumerator = new WindowEnumerator();
+        int before = form.TitleQueries;
+        enumerator.Enumerate();
+        Check(form.TitleQueries == before, "Enumerator requested the title of its own UI window");
+    }
+
+    private static void CheckIconCancellation()
+    {
+        using var stop = new CancellationTokenSource();
+        using var form = new MessageProbe();
+        _ = form.Handle;
+        int initial = form.IconQueries;
+        form.OnIconQuery = stop.Cancel;
+        using var icon = FloatingDock.WindowIconProvider.TryLoad(form.Handle, stop.Token);
+        Check(form.IconQueries == initial + 1 && icon == null, "Lookup continued after cancellation");
+    }
+
     private static WindowCandidate Candidate(nint id, string title, bool active) =>
         new(id, id, title, 1234, "test", true, false, false, false, false, false,
             @"C:\Apps\Test.exe");

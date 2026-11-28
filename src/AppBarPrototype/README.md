@@ -4,7 +4,7 @@ Run `dotnet run --project src/AppBarPrototype/AppBarPrototype.csproj -c Release`
 
 ## Protocol and scope
 
-`AppBarRegistration` implements `ABM_NEW`, then `ABM_QUERYPOS` and `ABM_SETPOS`, applies the final rectangle returned by the Shell, reports `ABM_WINDOWPOSCHANGED`, and calls `ABM_REMOVE` on normal shutdown. Any failed initial negotiation attempts removal before reporting failure. The UI also responds to AppBar position/state notifications and display, DPI, and setting changes. The prototype is a separate process/window and has no reference from FloatingDock.
+The shared `AppBarSupport` library implements `ABM_NEW`, then `ABM_QUERYPOS` and `ABM_SETPOS`, applies the final rectangle returned by the Shell, reports `ABM_WINDOWPOSCHANGED`, and calls `ABM_REMOVE` on normal shutdown. Both this diagnostic executable and FloatingDock use that component; FloatingDock does not reference the diagnostic executable. Any failed initial negotiation attempts removal before reporting failure. The UI also responds to AppBar position/state notifications and display, DPI, and setting changes.
 
 The calls and data structure are documented Shell32 APIs. Normal maximized windows should use the reduced work area supplied by the Shell; borderless/full-screen applications can cover an ordinary AppBar. `ABN_FULLSCREENAPP` is observed and reported; this sample does not try to control another application's z-order. Multi-monitor monitor selection beyond the monitor containing the prototype, auto-hide behavior, and a production-quality DPI/multi-monitor policy are not implemented.
 

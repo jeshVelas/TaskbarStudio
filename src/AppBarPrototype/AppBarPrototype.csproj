@@ -7,5 +7,5 @@
     <AssemblyName>AppBarPrototype</AssemblyName>
     <RootNamespace>AppBarPrototype</RootNamespace>
   </PropertyGroup>
-  <ItemGroup><InternalsVisibleTo Include="Phase1.Tests" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../AppBarSupport/AppBarSupport.csproj" /></ItemGroup>
 </Project>
