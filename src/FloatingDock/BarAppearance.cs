@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Drawing.Drawing2D;
-using System.ComponentModel;
 
 namespace FloatingDock;
 
@@ -36,40 +35,40 @@ internal sealed class BarButton : Button
     private Pen? focus;
     private Size geometry;
     private int dpi;
-    private bool activeWindow;
-    private bool minimizedWindow;
-    private int openWindowCount;
+    internal int OpenWindowCount { get; private set; }
+    internal bool IsActiveWindow { get; private set; }
+    private int minimizedCount;
+    internal bool IsMinimizedWindow => OpenWindowCount > 0 && minimizedCount == OpenWindowCount;
 
-    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal int OpenWindowCount
+    internal void SetActionDescription(string action, string description)
     {
-        get => openWindowCount;
-        set { if (openWindowCount != value) { openWindowCount = value; Invalidate(); } }
+        if (AccessibleDefaultActionDescription != action) AccessibleDefaultActionDescription = action;
+        if (AccessibleDescription == description) return;
+        AccessibleDescription = description;
+        if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.DescriptionChange, -1);
     }
 
-    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool IsActiveWindow
+    internal void SetWindowState(int count, int minimized, bool active)
     {
-        get => activeWindow;
-        set { if (activeWindow == value) return; activeWindow = value; Invalidate(); }
-    }
-
-    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool IsMinimizedWindow
-    {
-        get => minimizedWindow;
-        set { if (minimizedWindow == value) return; minimizedWindow = value; Invalidate(); }
+        bool repaint = active != IsActiveWindow || Math.Min(2, OpenWindowCount) != Math.Min(2, count) ||
+            (minimizedCount > 0) != (minimized > 0) || IsMinimizedWindow != (count > 0 && minimized == count);
+        OpenWindowCount = count;
+        IsActiveWindow = active;
+        minimizedCount = minimized;
+        if (repaint) Invalidate();
     }
 
     internal void SetOutline(Color background, Color border, Color ink)
     {
+        int width = Math.Max(1, LogicalToDeviceUnits(2));
+        if (backdrop?.Color == background && edge?.Color == border && focus?.Color == ink && focus.Width == width) return;
         backdrop ??= new SolidBrush(background);
         edge ??= new Pen(border);
         focus ??= new Pen(ink);
         backdrop.Color = background;
         edge.Color = border;
         focus.Color = ink;
-        focus.Width = Math.Max(1, LogicalToDeviceUnits(2));
+        focus.Width = width;
         Invalidate();
     }
 
@@ -100,29 +99,35 @@ internal sealed class BarButton : Button
             e.Graphics.FillPath(backdrop, corners!);
             e.Graphics.DrawPath(Focused && ShowFocusCues ? focus! : edge!, outline!);
         }
-        if (activeWindow)
+        if (IsActiveWindow)
         {
-            using var marker = new SolidBrush(SystemColors.Highlight);
+            using var marker = new SolidBrush(ForeColor);
             int diameter = Math.Max(4, LogicalToDeviceUnits(6));
             e.Graphics.FillEllipse(marker, Width - diameter - LogicalToDeviceUnits(5),
                 LogicalToDeviceUnits(5), diameter, diameter);
         }
-        if (openWindowCount > 0)
+        if (OpenWindowCount > 0)
         {
             using var marker = new SolidBrush(ForeColor);
             int side = Math.Max(2, LogicalToDeviceUnits(3));
             int x = LogicalToDeviceUnits(5);
             int y = Height - side - LogicalToDeviceUnits(3);
             e.Graphics.FillEllipse(marker, x, y, side, side);
-            if (openWindowCount > 1) e.Graphics.FillEllipse(marker, x + side + 2, y, side, side);
+            if (OpenWindowCount > 1) e.Graphics.FillEllipse(marker, x + side + 2, y, side, side);
         }
-        if (minimizedWindow)
+        if (minimizedCount > 0)
         {
-            using var marker = new Pen(SystemInformation.HighContrast ? SystemColors.GrayText : BarAppearance.Mix(BackColor, ForeColor, 60),
-                Math.Max(1, LogicalToDeviceUnits(2)));
-            int inset = LogicalToDeviceUnits(6);
+            using var marker = new Pen(ForeColor, Math.Max(1, LogicalToDeviceUnits(2)));
+            int right = Width - LogicalToDeviceUnits(6);
+            int left = right - LogicalToDeviceUnits(12);
             int y = Height - LogicalToDeviceUnits(5);
-            e.Graphics.DrawLine(marker, Width - inset - LogicalToDeviceUnits(8), y, Width - inset, y);
+            if (IsMinimizedWindow) e.Graphics.DrawLine(marker, left, y, right, y);
+            else
+            {
+                int segment = LogicalToDeviceUnits(4);
+                e.Graphics.DrawLine(marker, left, y, left + segment, y);
+                e.Graphics.DrawLine(marker, right - segment, y, right, y);
+            }
         }
         e.Graphics.SmoothingMode = smoothing;
     }

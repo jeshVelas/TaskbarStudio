@@ -12,8 +12,17 @@ internal static partial class DockSmoke
     [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] state);
     [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, int message, nint wParam, nint lParam);
 
+    // Dispatch to this test menu only. The desktop pointer stays in place.
+    internal static void ClickMenuRow(ContextMenuStrip menu, ToolStripItem row)
+    {
+        var bounds = row.Bounds;
+        int point = ((bounds.Top + bounds.Height / 2) << 16) | (bounds.Left + bounds.Width / 2);
+        SendMessageW(menu.Handle, 0x0201, 1, point);
+        SendMessageW(menu.Handle, 0x0202, 0, point);
+    }
+
     // Feed the WinForms keyboard pipeline. Modifier state is local to this test's input thread.
-    internal static bool Key(Control target, Keys chord)
+    internal static bool Key(Control target, Keys chord, bool dispatch = false)
     {
         var original = new byte[256];
         Program.Check(GetKeyboardState(original), "Cannot read keyboard state");
@@ -25,7 +34,13 @@ internal static partial class DockSmoke
         {
             Program.Check(SetKeyboardState(state), "Cannot set thread keyboard state");
             var msg = Message.Create(target.Handle, chord.HasFlag(Keys.Alt) ? 0x104 : 0x100, (int)(chord & Keys.KeyCode), 0);
-            return target.PreProcessMessage(ref msg);
+            bool handled = target.PreProcessMessage(ref msg);
+            if (dispatch)
+            {
+                if (!handled) SendMessageW(target.Handle, msg.Msg, msg.WParam, msg.LParam);
+                SendMessageW(target.Handle, msg.Msg + 1, msg.WParam, unchecked((int)0xC0000001));
+            }
+            return handled;
         }
         finally { SetKeyboardState(original); }
     }

@@ -99,6 +99,7 @@ internal static partial class Program
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
             if (args[0] == "--group-smoke")
             {
+                Test("Accessible group states, rendered contrast and selector keyboard focus", WindowIntegrationSmoke.GroupAccessibility);
                 Test("Pinned groups, keyboard selector, stale instances and AppBar", WindowIntegrationSmoke.PinnedGroups);
                 Test("Temporary groups, 17 members, unknown identities and cleanup", WindowIntegrationSmoke.Run);
                 Test("Profile changes and pinned group order", DockSmoke.Profiles);

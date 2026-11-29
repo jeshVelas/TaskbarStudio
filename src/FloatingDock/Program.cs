@@ -160,6 +160,13 @@ internal sealed partial class DockForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == (Keys.Shift | Keys.F10) && ActiveControl is BarButton { Tag: GroupBarItem } button)
+        {
+            var menu = button.ContextMenuStrip ?? settingsMenu;
+            menu.Show(button, new Point(0, button.Height));
+            if (menu.Visible) menu.Items.Cast<ToolStripItem>().FirstOrDefault(i => i.Available && i.Enabled)?.Select();
+            return true;
+        }
         if (keyData == (Keys.Control | Keys.Oemcomma)) { ConfigureTheme(); return true; }
         if ((keyData & Keys.Modifiers) == Keys.Alt)
         {
@@ -308,6 +315,9 @@ internal sealed partial class DockForm : Form
     private void ApplyTheme()
     {
         if (Disposing || IsDisposed) return;
+        // The anchor can move between edges or disappear under a different profile.
+        foreach (var entry in groupEntries.Values)
+            if (entry.Menu.Visible) entry.Menu.Close();
         highContrast = SystemInformation.HighContrast;
         bool showLabels = profile.ShowLabels && !appBarRegistered;
         var palette = theme.Colors;
@@ -457,13 +467,14 @@ internal sealed partial class DockForm : Form
 
     internal static string Ellipsize(string value, int width, Font font)
     {
-        if (TextRenderer.MeasureText(value, font).Width <= width) return value;
+        int Measure(string text) => TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+        if (Measure(value) <= width) return value;
         const string ellipsis = "…";
         int low = 0, high = value.Length;
         while (low < high)
         {
             int mid = (low + high + 1) / 2;
-            if (TextRenderer.MeasureText(value[..mid] + ellipsis, font).Width <= width) low = mid;
+            if (Measure(value[..mid] + ellipsis) <= width) low = mid;
             else high = mid - 1;
         }
         return value[..low] + ellipsis;

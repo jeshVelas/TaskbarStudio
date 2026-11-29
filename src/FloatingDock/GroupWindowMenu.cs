@@ -9,7 +9,13 @@ internal enum GroupWindowAction { Activate, Minimize, Restore }
 internal sealed class GroupWindowMenu(BarButton owner, GroupBarItem item, Action synchronize,
     Action<WindowInstance, GroupWindowAction> execute) : ContextMenuStrip
 {
-    private readonly Dictionary<WindowInstance, ToolStripMenuItem> rows = [];
+    private sealed class WindowRow : ToolStripMenuItem
+    {
+        internal TrackedWindow? DisplayedWindow;
+        internal int Ordinal;
+    }
+
+    private readonly Dictionary<WindowInstance, WindowRow> rows = [];
     private bool picker;
     private WindowInstance? single;
 
@@ -61,9 +67,11 @@ internal sealed class GroupWindowMenu(BarButton owner, GroupBarItem item, Action
     private void UpdateRows()
     {
         var live = item.Group.Windows.Select(w => w.Instance).ToHashSet();
+        int removedSelection = -1;
         foreach (var removed in rows.Keys.Where(id => !live.Contains(id)).ToArray())
         {
             var old = rows[removed];
+            if (old.Selected) removedSelection = Items.IndexOf(old);
             rows.Remove(removed);
             Items.Remove(old);
             old.Dispose();
@@ -74,7 +82,7 @@ internal sealed class GroupWindowMenu(BarButton owner, GroupBarItem item, Action
             var instance = window.Instance;
             if (!rows.TryGetValue(instance, out var row))
             {
-                row = new ToolStripMenuItem();
+                row = new WindowRow();
                 rows.Add(instance, row);
                 Items.Insert(index, row);
                 if (picker) row.Click += (_, _) => execute(instance, GroupWindowAction.Activate);
@@ -85,17 +93,24 @@ internal sealed class GroupWindowMenu(BarButton owner, GroupBarItem item, Action
                 Items.Remove(row);
                 Items.Insert(index, row);
             }
+            index++;
+            if (ReferenceEquals(row.DisplayedWindow, window) && row.Ordinal == index) continue;
+            row.DisplayedWindow = window;
+            row.Ordinal = index;
             string title = GroupBarItem.WindowLabel(window);
-            string state = window.IsMinimized ? " · minimizada" : window.IsActive ? " · activa" : "";
-            string prefix = $"{++index}. ";
+            string state = (window.IsActive ? " · activa" : "") + (window.IsMinimized ? " · minimizada" : "");
+            string prefix = $"{index}. ";
+            string name = prefix + title + state;
             string label = DockForm.Ellipsize(title, Math.Max(1, MaximumSize.Width - owner.LogicalToDeviceUnits(76) -
                 TextRenderer.MeasureText(prefix + state, Font).Width), Font);
             string caption = (prefix + label + state).Replace("&", "&&");
             if (row.Text != caption) row.Text = caption;
-            row.AccessibleName = prefix + title + state;
+            row.AccessibleName = name;
             row.Checked = window.IsActive;
             if (!picker) SetActionStates(row.DropDownItems, window);
         }
+        if (removedSelection >= 0 && Visible && Items.Count > 0)
+            Items[Math.Min(removedSelection, Items.Count - 1)].Select();
     }
 
     private void AddActions(ToolStripItemCollection entries, TrackedWindow window)

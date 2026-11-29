@@ -134,24 +134,28 @@ internal sealed partial class DockForm
             button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(surface, ink, 22);
         }
         button.Name = entry.Item.Id;
-        button.AccessibleName = view.Label;
-        button.OpenWindowCount = view.Count;
-        button.IsActiveWindow = view.Active;
-        button.IsMinimizedWindow = allMinimized;
-        button.ForeColor = allMinimized && !highContrast ? BarAppearance.Mix(surface, ink, 62) : ink;
+        string name = view.Count > 1 ? $"{view.Label}, grupo de {view.Count} ventanas" : view.Label;
+        if (button.AccessibleName != name) button.AccessibleName = name;
+        button.SetWindowState(view.Count, view.Minimized, view.Active);
+        button.ForeColor = ink;
         var border = view.Active ? SystemColors.Highlight : BarAppearance.Mix(surface, ColorTranslator.FromHtml(theme.Colors.Border), 24);
         button.SetOutline(BackColor, border, ink);
-        string details = view.Count switch
+        string action = view.Count switch
         {
             0 => "Abrir aplicación",
-            1 => "1 ventana abierta",
-            _ => $"{view.Count} ventanas abiertas · elegir ventana"
+            1 => allMinimized ? "Restaurar ventana" : "Activar ventana",
+            _ => "Elegir ventana"
         };
+        string details = view.LauncherId == null ? "Grupo temporal" : "Acceso fijado";
+        if (view.Count == 1) details += " · 1 ventana abierta";
+        if (view.Count > 1) details += $" · {view.Count} ventanas abiertas";
         if (view.Active) details += " · activa";
         if (view.Minimized == 1) details += " · 1 minimizada";
         if (view.Minimized > 1) details += $" · {view.Minimized} minimizadas";
-        button.AccessibleDescription = $"{view.Label} · {details}";
-        toolTips.SetToolTip(button, button.AccessibleDescription);
+        string description = $"{details} · {action}";
+        button.SetActionDescription(action, description);
+        string tip = $"{view.Label} · {description}";
+        if (toolTips.GetToolTip(button) != tip) toolTips.SetToolTip(button, tip);
         button.ContextMenuStrip = view.Count == 0 ? null : entry.Menu;
     }
 

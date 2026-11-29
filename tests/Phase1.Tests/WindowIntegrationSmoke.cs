@@ -22,7 +22,7 @@ internal static partial class WindowIntegrationSmoke
         WaitFor(() => WindowButtons(dock).Length == 1, "New window was not added");
         var note = WindowButtons(dock).Single();
         Program.Check(note.Image is not null && note.AccessibleName!.Contains("Document - Notepad"), "Window presentation/icon fallback");
-        Program.Check(!note.IsActiveWindow && note.AccessibleDescription!.Contains("Document - Notepad"), "Window started with wrong state");
+        Program.Check(!note.IsActiveWindow && note.AccessibilityObject.Description!.Contains("Grupo temporal"), "Window started with wrong state");
         note.ContextMenuStrip!.Show(note, Point.Empty);
         Program.Check(note.ContextMenuStrip.Items.Cast<ToolStripItem>().Select(item => item.Text)
             .SequenceEqual(["Activar", "Minimizar", "Restaurar"]), "Window context menu entries");
