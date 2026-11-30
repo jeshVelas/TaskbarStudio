@@ -39,9 +39,17 @@ public sealed class ProfileStore(string appData)
         }
     }
 
-    public Profile LoadActive()
+    public Profile LoadActive() => LoadActive(out _);
+
+    public Profile LoadActive(out bool showTrayIcon)
     {
-        try { return BeginEdit().Selected; }
+        showTrayIcon = false;
+        try
+        {
+            var draft = BeginEdit();
+            showTrayIcon = draft.ShowTrayIcon;
+            return draft.Selected;
+        }
         catch (Exception ex) when (LocalData.IsDataError(ex)) { return Profile.Default(); }
     }
 
@@ -56,7 +64,8 @@ public sealed class ProfileStore(string appData)
         using var access = new ProfileLock();
         var dir = DirectoryName;
         var current = ReadState(dir);
-        if (current.ActiveId != draft.Original.ActiveId || !current.Profiles.SequenceEqual(draft.Original.Profiles))
+        if (current.ActiveId != draft.Original.ActiveId || current.ShowTrayIcon != draft.Original.ShowTrayIcon ||
+            !current.Profiles.SequenceEqual(draft.Original.Profiles))
             throw new IOException("Los perfiles cambiaron desde que abrió el selector. Vuelva a abrirlo.");
         var saved = draft.Snapshot();
         try
@@ -83,7 +92,7 @@ public sealed class ProfileStore(string appData)
 
     private static ProfileSnapshot Initial() => new(1, Profile.DefaultId, [Profile.Default()]);
 
-    private sealed record StoredCatalog(int Version, string ActiveId, JsonElement[] Profiles);
+    private sealed record StoredCatalog(int Version, string ActiveId, JsonElement[] Profiles, bool ShowTrayIcon = false);
 
     private static ProfileSnapshot? ReadCatalog(string dir)
     {
@@ -108,7 +117,7 @@ public sealed class ProfileStore(string appData)
             }
             valid.TryAdd(Profile.DefaultId, Profile.Default());
             var active = valid.ContainsKey(state.ActiveId) ? state.ActiveId : Profile.DefaultId;
-            return new(1, active, valid.Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
+            return new(1, active, valid.Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray(), state.ShowTrayIcon);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { return Initial(); }

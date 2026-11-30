@@ -97,8 +97,9 @@ internal static class DockPositionModeTests
     internal sealed class FakeAppBarPlatform : IAppBarPlatform
     {
         public bool AcceptRemoval = true;
+        public bool AcceptRegistration = true;
         public int RegisterCount, RemoveCount;
-        public bool Register(nint hwnd, uint callbackMessage) { RegisterCount++; return true; }
+        public bool Register(nint hwnd, uint callbackMessage) { RegisterCount++; return AcceptRegistration; }
         public bool Query(nint hwnd, AppBarEdge edge, ref Rectangle rectangle)
         {
             rectangle = new Rectangle(0, 0, 72, Math.Max(400, rectangle.Height));

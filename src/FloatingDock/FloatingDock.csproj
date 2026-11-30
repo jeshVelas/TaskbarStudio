@@ -5,6 +5,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="TaskbarStudio.ico" />
     <ProjectReference Include="../Personalization/Personalization.csproj" />
     <ProjectReference Include="../ApplicationGrouping/ApplicationGrouping.csproj" />
     <ProjectReference Include="../WindowTracking/WindowTracking.csproj" />

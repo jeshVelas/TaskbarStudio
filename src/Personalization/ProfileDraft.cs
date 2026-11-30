@@ -1,6 +1,6 @@
 namespace Personalization;
 
-internal sealed record ProfileSnapshot(int Version, string ActiveId, Profile[] Profiles);
+internal sealed record ProfileSnapshot(int Version, string ActiveId, Profile[] Profiles, bool ShowTrayIcon = false);
 
 public sealed class ProfileDraft
 {
@@ -11,10 +11,12 @@ public sealed class ProfileDraft
     public byte[]? PendingPixels(string id) => pendingIcons.TryGetValue(id, out var bytes) ? bytes.ToArray() : null;
     public IReadOnlyCollection<Profile> Profiles => profiles.Values;
     public Profile Selected { get; private set; }
+    public bool ShowTrayIcon { get; set; }
 
     internal ProfileDraft(ProfileSnapshot snapshot)
     {
         Original = snapshot;
+        ShowTrayIcon = snapshot.ShowTrayIcon;
         profiles = snapshot.Profiles.ToDictionary(p => p.Id);
         Selected = profiles[snapshot.ActiveId];
     }
@@ -82,7 +84,7 @@ public sealed class ProfileDraft
         Select(Profile.DefaultId);
     }
 
-    internal ProfileSnapshot Snapshot() => new(1, Selected.Id, profiles.Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray());
+    internal ProfileSnapshot Snapshot() => new(1, Selected.Id, profiles.Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray(), ShowTrayIcon);
     internal void MarkSaved(ProfileSnapshot saved)
     {
         Original = saved;

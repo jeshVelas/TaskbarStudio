@@ -89,7 +89,7 @@ internal static partial class Program
             Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
-        if (args.SequenceEqual(["--windows-settings"]) || args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
+        if (args is ["--tray" or "--tray-shell" or "--measure-tray"] || args.SequenceEqual(["--windows-settings"]) || args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
             args.SequenceEqual(["--launch-smoke"]) || args is ["--verify-reopened-icon", _])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -97,6 +97,24 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
+            if (args[0] == "--tray")
+            {
+                Test("Global tray preference defaults, migration, persistence and stale edits", DockSmoke.TrayPreference);
+                Test("Tray settings, keyboard menu, profiles, visibility and cleanup", DockSmoke.TraySurface);
+                Test("Hide, renegotiate, retry and exit with simulated AppBar", DockSmoke.TrayAppBar);
+                Test("Exit from tray while settings are open", DockSmoke.TrayExitFromSettings);
+                return;
+            }
+            if (args[0] == "--tray-shell")
+            {
+                Test("Own Shell icon disappears and recovers on targeted TaskbarCreated", DockSmoke.TrayShell);
+                return;
+            }
+            if (args[0] == "--measure-tray")
+            {
+                Test("Brief tray CPU and memory samples", DockSmoke.MeasureTray);
+                return;
+            }
             if (args[0] == "--windows-settings")
             {
                 Test("Settings allowlist, Shell errors, duplicate suppression and retry", _ => DockSmoke.SettingsDispatch());

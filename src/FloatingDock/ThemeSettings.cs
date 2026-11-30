@@ -54,6 +54,10 @@ internal sealed class ThemeSettings : Form
         choices.Items.AddRange(available.ToArray());
         content.Controls.Add(choices);
         content.Controls.Add(labels);
+        var tray = new CheckBox { Name = "show-tray-icon", AutoSize = true, Checked = draft.ShowTrayIcon,
+            Text = "Mostrar icono de Taskbar Studio en la &bandeja del sistema",
+            AccessibleDescription = "Preferencia para todos los perfiles. Permite mostrar, ocultar y cerrar el dock desde la bandeja." };
+        content.Controls.Add(tray);
         var shortcuts = new GroupBox { Text = "Accesos directos", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         var checks = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         checks.Controls.AddRange([notepad, calculator, explorer]);
@@ -103,6 +107,7 @@ internal sealed class ThemeSettings : Form
             try
             {
                 CaptureOptions();
+                draft.ShowTrayIcon = tray.Checked;
                 save();
                 DialogResult = DialogResult.OK;
             }

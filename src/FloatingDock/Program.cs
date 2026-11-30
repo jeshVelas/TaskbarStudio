@@ -20,6 +20,9 @@ internal static class Program
 internal sealed partial class DockForm : Form
 {
     private const int AppBarCallbackMessage = 0x8000 + 0x5B;
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int RegisterWindowMessage(string name);
+    private static readonly int TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly List<(IBarItem Item, BarButton Button)> launchers = [];
     private readonly IReadOnlyList<IBarItem> catalog;
     private readonly FlowLayoutPanel row;
@@ -82,7 +85,7 @@ internal sealed partial class DockForm : Form
         clock = new MinuteClock(clockSource ?? new LocalClock());
         clock.Changed += RenderClock;
         icons = new IconRenderer(profiles.Icons);
-        profile = profiles.LoadActive();
+        profile = profiles.LoadActive(out bool showTrayIcon);
         theme = themes.Resolve(profile);
         Text = "Taskbar Studio · Dock";
         FormBorderStyle = FormBorderStyle.None;
@@ -179,7 +182,7 @@ internal sealed partial class DockForm : Form
         FormClosing += OnDockFormClosing;
         SynchronizeGroups(true);
         ActiveControl = row.Controls.OfType<BarButton>().FirstOrDefault(b => b != close) ?? close;
-        Shown += (_, _) => { PositionDock(); clock.Synchronize(); this.windowTracker.Start(); };
+        Shown += (_, _) => { ApplyTrayPreference(showTrayIcon); PositionDock(); clock.Synchronize(); this.windowTracker.Start(); };
         DpiChanged += (_, _) => { BeginInvoke(ApplyTheme); if (appBarRegistered) QueueAppBarReposition(); };
     }
 
@@ -218,7 +221,7 @@ internal sealed partial class DockForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private void SetAppBarMode(bool enabled)
+    private void SetAppBarMode(bool enabled, Rectangle? monitorBounds = null)
     {
         if (appBarTransition || enabled == appBarRegistered) return;
         calendar?.Close();
@@ -231,7 +234,7 @@ internal sealed partial class DockForm : Form
                 floatingReturnWasManual = manuallyPositioned;
                 appBar = new AppBarRegistration(appBarPlatform, Handle, AppBarEdge.Left, LogicalToDeviceUnits(72));
                 bool started;
-                try { started = appBar.Start(AppBarCallbackMessage, Screen.FromHandle(Handle).Bounds); }
+                try { started = appBar.Start(AppBarCallbackMessage, monitorBounds ?? Screen.FromHandle(Handle).Bounds); }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
                 {
                     started = false;
@@ -338,7 +341,11 @@ internal sealed partial class DockForm : Form
                 icons.Clear();
                 renderedSize = 0;
             });
-            if (dialog.ShowDialog(this) == DialogResult.OK) ApplyTheme();
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                ApplyTrayPreference(draft.ShowTrayIcon);
+                ApplyTheme();
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -611,6 +618,13 @@ internal sealed partial class DockForm : Form
     protected override void WndProc(ref Message message)
     {
         base.WndProc(ref message);
+        // NotifyIcon handles its own registration. Only renew the visible AppBar lease here.
+        if (TaskbarCreated != 0 && message.Msg == TaskbarCreated && appBarRegistered && !stopping && !appBarTransition)
+        {
+            var monitor = Screen.FromHandle(Handle).Bounds;
+            SetAppBarMode(false);
+            if (!appBarRegistered) SetAppBarMode(true, monitor);
+        }
         if (clock?.Running == true && !stopping)
         {
             // WM_TIMECHANGE, WM_SETTINGCHANGE, WM_POWERBROADCAST (resume).
@@ -714,6 +728,8 @@ internal sealed partial class DockForm : Form
             if (appBarRegistered && !TryRemoveAppBar())
                 throw new InvalidOperationException("Windows no confirmó la retirada de AppBar. Reintente antes de destruir la ventana.");
             StopWindowTracking();
+            TrayIcon?.Dispose();
+            TrayIcon = null;
             clock.Dispose();
             calendar?.Dispose();
             searchForm?.Dispose();
