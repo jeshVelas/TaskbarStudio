@@ -70,7 +70,7 @@ internal sealed partial class DockForm : Form
 
     public DockForm(bool loadTest, ThemeCatalog themes, ProfileStore profiles, IReadOnlyList<IBarItem>? items = null,
         WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null,
-        ISearchPlatform? searchPlatform = null, LocalClock? clockSource = null)
+        ISearchPlatform? searchPlatform = null, LocalClock? clockSource = null, WindowsSettings? windowsSettings = null)
     {
         this.themes = themes;
         this.profiles = profiles;
@@ -78,6 +78,7 @@ internal sealed partial class DockForm : Form
         this.windowActions = windowActions ?? new WindowActionService();
         this.appBarPlatform = appBarPlatform ?? new Win32AppBarPlatform();
         documentSearch = new DocumentSearch(searchPlatform ?? new WindowsSearchPlatform());
+        this.windowsSettings = windowsSettings ?? new WindowsSettings();
         clock = new MinuteClock(clockSource ?? new LocalClock());
         clock.Changed += RenderClock;
         icons = new IconRenderer(profiles.Icons);
@@ -129,6 +130,7 @@ internal sealed partial class DockForm : Form
         row.Controls.Add(windowSeparator);
         windowHeader.Margin = new Padding(LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), 0);
         row.Controls.Add(windowHeader);
+        AddSystemSettings();
         row.Controls.Add(clockButton);
         clockButton.Paint += (_, e) =>
         {
@@ -347,6 +349,7 @@ internal sealed partial class DockForm : Form
     private void ApplyTheme()
     {
         if (Disposing || IsDisposed) return;
+        if (systemMenu.Visible) systemMenu.Close();
         calendar?.Close();
         // The anchor can move between edges or disappear under a different profile.
         foreach (var entry in groupEntries.Values)
@@ -386,6 +389,10 @@ internal sealed partial class DockForm : Form
             Style(button, surface);
         }
         windowHeader.ForeColor = ink;
+        systemButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(34), height);
+        Style(systemButton, surface);
+        systemMenu.BackColor = surface;
+        systemMenu.ForeColor = ink;
         clockButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(100), height);
         Style(clockButton, surface);
         RenderClock();
@@ -712,6 +719,8 @@ internal sealed partial class DockForm : Form
             searchForm?.Dispose();
             searchButton.Image?.Dispose();
             searchButton.Image = null;
+            systemButton.ContextMenuStrip = null;
+            systemMenu.Dispose();
             backgroundWork.Dispose();
             settingsMenu.Dispose();
             foreach (var key in groupEntries.Keys.ToArray()) RemoveGroup(key);

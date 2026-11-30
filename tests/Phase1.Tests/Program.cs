@@ -89,7 +89,7 @@ internal static partial class Program
             Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
-        if (args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
+        if (args.SequenceEqual(["--windows-settings"]) || args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
             args.SequenceEqual(["--launch-smoke"]) || args is ["--verify-reopened-icon", _])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -97,6 +97,13 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
+            if (args[0] == "--windows-settings")
+            {
+                Test("Settings allowlist, Shell errors, duplicate suppression and retry", _ => DockSmoke.SettingsDispatch());
+                Test("Settings menu keyboard, accessibility, themes, AppBar and other dock tools", DockSmoke.SettingsSurface);
+                Test("Closing the dock cancels queued Settings dispatch and releases the menu", DockSmoke.SettingsClose);
+                return;
+            }
             if (args[0] == "--clock-appbar-live")
             {
                 Test("Clock in actual Shell reservation and return to floating layout", DockSmoke.LiveAppBarClock);
