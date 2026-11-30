@@ -89,7 +89,7 @@ internal static partial class Program
             Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
-        if (args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
+        if (args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
             args.SequenceEqual(["--launch-smoke"]) || args is ["--verify-reopened-icon", _])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -97,6 +97,26 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
+            if (args[0] == "--clock-appbar-live")
+            {
+                Test("Clock in actual Shell reservation and return to floating layout", DockSmoke.LiveAppBarClock);
+                return;
+            }
+            if (args[0] == "--clock-calendar")
+            {
+                Test("Regional clock, minute boundaries, late delivery and timer disposal", _ => DockSmoke.ClockMinutes());
+                Test("Clock broadcasts, keyboard calendar, AppBar, themes and shutdown", DockSmoke.ClockCalendar);
+                Test("Two centered AppBar clock rows across regional formats, themes, widths and DPI", DockSmoke.AppBarClockPixels);
+                Test("System local date and time in the dock and native calendar", DockSmoke.LiveClock);
+                return;
+            }
+            if (args[0] == "--system-access")
+            {
+                Test("Scoped and encoded search, compatibility, missing services and policy errors", _ => DockSmoke.SearchService());
+                Test("Search keyboard access, themes, profile, AppBar and error recovery", DockSmoke.SearchSurface);
+                Test("Closing the dock cancels a pending search before Shell dispatch", DockSmoke.CloseDuringSearch);
+                return;
+            }
             if (args[0] == "--group-smoke")
             {
                 Test("Accessible group states, rendered contrast and selector keyboard focus", WindowIntegrationSmoke.GroupAccessibility);

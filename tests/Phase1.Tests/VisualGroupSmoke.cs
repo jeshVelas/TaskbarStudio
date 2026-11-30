@@ -84,6 +84,8 @@ internal static partial class WindowIntegrationSmoke
         Program.Check(actions.Activated.Count == 2 && stale.IsDisposed, "Stale row acted on a reused HWND");
         menu.Close();
         dock.SelectAppBarMode(true);
+        Program.Check(tile.OpenWindowCount > 1 && dock.Bounds.Contains(tile.RectangleToScreen(tile.ClientRectangle)),
+            "Grouped windows moved outside the vertical dock");
         tile.PerformClick();
         Program.Check(dock.IsAppBarRegistered && tile.Text.Length == 0 && menu.Items.Count == 3 &&
             Screen.FromControl(tile).WorkingArea.Contains(menu.Bounds), "AppBar selector or bounds");

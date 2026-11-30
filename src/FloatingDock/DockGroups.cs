@@ -96,6 +96,8 @@ internal sealed partial class DockForm
         Place(windowSeparator);
         Place(windowHeader);
         foreach (var entry in groupEntries.Values.Where(e => !e.Item.Group.IsPinned)) Place(entry.Button);
+        Place(clockButton);
+        Place(searchButton);
         Place(close);
         UpdateTabOrder();
 

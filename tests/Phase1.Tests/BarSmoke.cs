@@ -65,7 +65,7 @@ internal static partial class DockSmoke
                 boxes.Single(c => c.Text.Contains("&nombres")).Checked = labels;
             });
             var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).OrderBy(b => b.Left).ToArray();
-            Program.Check(visible.Length == count + 1 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
+            Program.Check(visible.Length == count + 3 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
                 "Visible controls clipped or missing");
             Program.Check(visible.All(b => b.Top == visible[0].Top && b.Height == visible[0].Height) &&
                 visible.Zip(visible.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left), "Misaligned controls");

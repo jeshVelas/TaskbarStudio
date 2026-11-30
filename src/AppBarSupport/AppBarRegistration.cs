@@ -64,16 +64,19 @@ public sealed class AppBarRegistration : IDisposable
 
     private bool Negotiate(Rectangle monitor)
     {
-        int width = Math.Min(currentThickness, monitor.Width);
-        int height = Math.Min(currentThickness, monitor.Height);
+        var available = monitor;
+        if (!platform.Query(hwnd, edge, ref available) || available.Width <= 0 || available.Height <= 0 ||
+            !monitor.Contains(available)) return false;
+        // QUERYPOS subtracts other reservations. Anchor the requested thickness at the returned edge.
+        int width = Math.Min(currentThickness, available.Width);
+        int height = Math.Min(currentThickness, available.Height);
         var proposed = edge switch
         {
-            AppBarEdge.Left => new Rectangle(monitor.Left, monitor.Top, width, monitor.Height),
-            AppBarEdge.Right => new Rectangle(monitor.Right - width, monitor.Top, width, monitor.Height),
-            AppBarEdge.Top => new Rectangle(monitor.Left, monitor.Top, monitor.Width, height),
-            _ => new Rectangle(monitor.Left, monitor.Bottom - height, monitor.Width, height)
+            AppBarEdge.Left => new Rectangle(available.Left, available.Top, width, available.Height),
+            AppBarEdge.Right => new Rectangle(available.Right - width, available.Top, width, available.Height),
+            AppBarEdge.Top => new Rectangle(available.Left, available.Top, available.Width, height),
+            _ => new Rectangle(available.Left, available.Bottom - height, available.Width, height)
         };
-        if (!platform.Query(hwnd, edge, ref proposed) || proposed.Width <= 0 || proposed.Height <= 0 || !monitor.Contains(proposed)) return false;
         if (!platform.SetPosition(hwnd, edge, ref proposed) || proposed.Width <= 0 || proposed.Height <= 0 || !monitor.Contains(proposed)) return false;
         if (!platform.Move(hwnd, proposed)) return false;
         platform.PositionChanged(hwnd);

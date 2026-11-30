@@ -24,6 +24,11 @@ internal static class AppBarSupportTests
         }
 
         var rejected = new FakePlatform { AcceptRegistration = false };
+        using (var bar = new AppBarRegistration(new FakePlatform { OccupiedLeft = 60 }, 48, AppBarEdge.Left, 90))
+        {
+            Program.Check(bar.Start(0x8053, new Rectangle(0, 0, 1920, 1080)) &&
+                bar.ActualBounds == new Rectangle(60, 0, 90, 1080), "Another reservation consumed the AppBar thickness");
+        }
         using (var appBar = new AppBarRegistration(rejected, 43, AppBarEdge.Left, 72))
             Program.Check(!appBar.Start(0x8053, new Rectangle(0, 0, 1920, 1080)) && !appBar.IsRegistered, "Rejected registration");
 
@@ -48,11 +53,14 @@ internal static class AppBarSupportTests
     private sealed class FakePlatform : IAppBarPlatform
     {
         public bool AcceptRegistration = true, AcceptQuery = true, AcceptRemoval = true, PlaceOutsideMonitor;
+        public int OccupiedLeft;
         public int RegisterCount, RemoveCount, MoveCount, PositionChangeCount;
         public bool Register(nint hwnd, uint callbackMessage) { RegisterCount++; return AcceptRegistration; }
         public bool Query(nint hwnd, AppBarEdge edge, ref Rectangle rectangle)
         {
             if (PlaceOutsideMonitor) rectangle.Offset(-100, 0);
+            if (OccupiedLeft > 0) rectangle = Rectangle.FromLTRB(Math.Max(rectangle.Left, OccupiedLeft),
+                rectangle.Top, rectangle.Right, rectangle.Bottom);
             return AcceptQuery;
         }
         public bool SetPosition(nint hwnd, AppBarEdge edge, ref Rectangle rectangle) => true;

@@ -24,6 +24,10 @@ internal sealed partial class DockForm : Form
     private readonly IReadOnlyList<IBarItem> catalog;
     private readonly FlowLayoutPanel row;
     private readonly BarButton close;
+    private readonly BarButton searchButton = new() { Name = "document-search", AccessibleName = "Buscar en Documentos",
+        TextImageRelation = TextImageRelation.ImageAboveText };
+    private readonly DocumentSearch documentSearch;
+    private DocumentSearchForm? searchForm;
     private readonly Panel windowSeparator = new() { Visible = false, TabStop = false };
     private readonly Label windowHeader = new() { Text = "Ventanas abiertas", Visible = false,
         AutoSize = true, AccessibleName = "Ventanas abiertas" };
@@ -65,13 +69,17 @@ internal sealed partial class DockForm : Form
     private bool floatingReturnWasManual;
 
     public DockForm(bool loadTest, ThemeCatalog themes, ProfileStore profiles, IReadOnlyList<IBarItem>? items = null,
-        WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null)
+        WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null,
+        ISearchPlatform? searchPlatform = null, LocalClock? clockSource = null)
     {
         this.themes = themes;
         this.profiles = profiles;
         this.windowTracker = windowTracker ?? new WindowTracker();
         this.windowActions = windowActions ?? new WindowActionService();
         this.appBarPlatform = appBarPlatform ?? new Win32AppBarPlatform();
+        documentSearch = new DocumentSearch(searchPlatform ?? new WindowsSearchPlatform());
+        clock = new MinuteClock(clockSource ?? new LocalClock());
+        clock.Changed += RenderClock;
         icons = new IconRenderer(profiles.Icons);
         profile = profiles.LoadActive();
         theme = themes.Resolve(profile);
@@ -121,6 +129,28 @@ internal sealed partial class DockForm : Form
         row.Controls.Add(windowSeparator);
         windowHeader.Margin = new Padding(LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), 0);
         row.Controls.Add(windowHeader);
+        row.Controls.Add(clockButton);
+        clockButton.Paint += (_, e) =>
+        {
+            if (appBarRegistered) DrawAppBarClock(e.Graphics, clockButton.ClientRectangle, clockButton.Font, clockButton.ForeColor, clock.Face);
+        };
+        clockButton.Click += (_, _) => ToggleCalendar();
+        LocationChanged += (_, _) => calendar?.Place(clockButton, appBarRegistered);
+        clockButton.LocationChanged += (_, _) => calendar?.Place(clockButton, appBarRegistered);
+        searchButton.SetActionDescription("Escribir una búsqueda", "Buscar archivos de Documentos en el Explorador de Windows.");
+        toolTips.SetToolTip(searchButton, searchButton.AccessibleDescription);
+        searchButton.Click += (_, _) =>
+        {
+            if (searchForm is null || searchForm.IsDisposed)
+            {
+                searchForm = new DocumentSearchForm(documentSearch);
+                searchForm.FormClosed += (_, _) => searchForm = null;
+                searchForm.SetColors(BackColor, searchButton.BackColor, searchButton.ForeColor);
+                searchForm.Show(this);
+            }
+            else searchForm.Activate();
+        };
+        row.Controls.Add(searchButton);
         close = new BarButton { Text = "Cerrar", AccessibleName = "Cerrar", TabIndex = count };
         close.Click += (_, _) => Close();
         row.Controls.Add(close);
@@ -137,6 +167,7 @@ internal sealed partial class DockForm : Form
         settingsMenu.Items.Add(new ToolStripSeparator());
         settingsMenu.Items.Add(positioningMenu);
         settingsMenu.Items.Add(appBarStatusItem);
+        settingsMenu.Items.Add(new ToolStripMenuItem("Inicio no disponible desde el dock · pulsa la tecla Windows") { Enabled = false });
         settingsMenu.Items.Add("Cerrar", null, (_, _) => Close());
         ContextMenuStrip = settingsMenu;
         ApplyAppBarMenuState();
@@ -146,7 +177,7 @@ internal sealed partial class DockForm : Form
         FormClosing += OnDockFormClosing;
         SynchronizeGroups(true);
         ActiveControl = row.Controls.OfType<BarButton>().FirstOrDefault(b => b != close) ?? close;
-        Shown += (_, _) => { PositionDock(); this.windowTracker.Start(); };
+        Shown += (_, _) => { PositionDock(); clock.Synchronize(); this.windowTracker.Start(); };
         DpiChanged += (_, _) => { BeginInvoke(ApplyTheme); if (appBarRegistered) QueueAppBarReposition(); };
     }
 
@@ -188,6 +219,7 @@ internal sealed partial class DockForm : Form
     private void SetAppBarMode(bool enabled)
     {
         if (appBarTransition || enabled == appBarRegistered) return;
+        calendar?.Close();
         appBarTransition = true;
         try
         {
@@ -315,6 +347,7 @@ internal sealed partial class DockForm : Form
     private void ApplyTheme()
     {
         if (Disposing || IsDisposed) return;
+        calendar?.Close();
         // The anchor can move between edges or disappear under a different profile.
         foreach (var entry in groupEntries.Values)
             if (entry.Menu.Visible) entry.Menu.Close();
@@ -333,6 +366,7 @@ internal sealed partial class DockForm : Form
         var margin = new Padding(gap / 2, gap / 2, gap - gap / 2, gap - gap / 2);
         int iconSize = LogicalToDeviceUnits(layout.IconSize);
         int height = iconSize + LogicalToDeviceUnits(12) + (showLabels ? Font.Height : 0);
+        if (!appBarRegistered) height = Math.Max(height, Font.Height * 2 + LogicalToDeviceUnits(6));
         var surface = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(palette.Button);
         var ink = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(palette.Text);
         grip.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(18), height);
@@ -352,6 +386,17 @@ internal sealed partial class DockForm : Form
             Style(button, surface);
         }
         windowHeader.ForeColor = ink;
+        clockButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(100), height);
+        Style(clockButton, surface);
+        RenderClock();
+        searchButton.Text = showLabels ? "Buscar" : "";
+        searchButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) :
+            Math.Max(iconSize + LogicalToDeviceUnits(16), TextRenderer.MeasureText(searchButton.Text, Font).Width + LogicalToDeviceUnits(10)), height);
+        Style(searchButton, surface);
+        var previousSearchIcon = searchButton.Image;
+        searchButton.Image = CreateSearchIcon(iconSize, ink);
+        previousSearchIcon?.Dispose();
+        searchForm?.SetColors(BackColor, surface, ink);
         windowSeparator.BackColor = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(palette.Border);
         windowSeparator.Width = appBarRegistered ? Math.Max(1, ClientSize.Width - row.Padding.Horizontal - LogicalToDeviceUnits(4)) : LogicalToDeviceUnits(1);
         windowSeparator.Height = appBarRegistered ? LogicalToDeviceUnits(1) : LogicalToDeviceUnits(28);
@@ -387,6 +432,17 @@ internal sealed partial class DockForm : Form
     }
 
     private bool ShowLabels => profile.ShowLabels && !appBarRegistered;
+    private static Bitmap CreateSearchIcon(int size, Color ink)
+    {
+        var icon = new Bitmap(size, size);
+        using var graphics = Graphics.FromImage(icon);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        graphics.ScaleTransform(size / 24f, size / 24f);
+        using var pen = new Pen(ink, 2);
+        graphics.DrawEllipse(pen, 3, 3, 13, 13);
+        graphics.DrawLine(pen, 14, 14, 21, 21);
+        return icon;
+    }
     private int AppBarControlWidth(Padding margin) => Math.Max(1, ClientSize.Width - row.Padding.Horizontal - margin.Horizontal);
 
     private void ActivateItem(IBarItem item)
@@ -548,6 +604,15 @@ internal sealed partial class DockForm : Form
     protected override void WndProc(ref Message message)
     {
         base.WndProc(ref message);
+        if (clock?.Running == true && !stopping)
+        {
+            // WM_TIMECHANGE, WM_SETTINGCHANGE, WM_POWERBROADCAST (resume).
+            if (message.Msg is 0x001E or 0x001A || (message.Msg == 0x0218 && (long)message.WParam is 6 or 7 or 18))
+            {
+                if (message.Msg == 0x001A) calendar?.Close();
+                clock.Synchronize();
+            }
+        }
         if (message.Msg == AppBarCallbackMessage && appBarRegistered)
         {
             switch ((int)message.WParam)
@@ -569,6 +634,7 @@ internal sealed partial class DockForm : Form
             highContrast != SystemInformation.HighContrast) ApplyTheme();
         if (message.Msg is 0x007E or 0x001A or 0x02E0) // display, settings or DPI change.
         {
+            if (message.Msg == 0x007E) calendar?.Close();
             if (appBarRegistered) QueueAppBarReposition();
             else QueuePosition();
         }
@@ -610,7 +676,8 @@ internal sealed partial class DockForm : Form
                 if (previous != appBar.ActualBounds)
                 {
                     ApplyNegotiatedAppBarBounds();
-                    FitToArea(Screen.FromHandle(Handle).WorkingArea);
+                    if (previous.Width != appBar.ActualBounds.Width) ApplyTheme();
+                    else FitToArea(Screen.FromHandle(Handle).WorkingArea);
                     PositionDock();
                 }
                 appBarStatusItem.Text = $"AppBar registrada: {appBar.ActualBounds.Width}×{appBar.ActualBounds.Height}px";
@@ -640,6 +707,11 @@ internal sealed partial class DockForm : Form
             if (appBarRegistered && !TryRemoveAppBar())
                 throw new InvalidOperationException("Windows no confirmó la retirada de AppBar. Reintente antes de destruir la ventana.");
             StopWindowTracking();
+            clock.Dispose();
+            calendar?.Dispose();
+            searchForm?.Dispose();
+            searchButton.Image?.Dispose();
+            searchButton.Image = null;
             backgroundWork.Dispose();
             settingsMenu.Dispose();
             foreach (var key in groupEntries.Keys.ToArray()) RemoveGroup(key);

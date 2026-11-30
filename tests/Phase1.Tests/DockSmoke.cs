@@ -9,10 +9,11 @@ namespace Phase1.Tests;
 internal static partial class DockSmoke
 {
     internal static DockForm CreateIsolatedDock(bool loadTest, ThemeCatalog themes, ProfileStore profiles,
-        IReadOnlyList<IBarItem>? items = null, IAppBarPlatform? appBarPlatform = null) =>
+        IReadOnlyList<IBarItem>? items = null, IAppBarPlatform? appBarPlatform = null, ISearchPlatform? searchPlatform = null,
+        LocalClock? clockSource = null) =>
         new(loadTest, themes, profiles, items,
             new WindowTracker(new WindowEnumerator(new EmptyWindowPlatform(), []), new EmptyWindowEventSource()),
-            appBarPlatform: appBarPlatform);
+            appBarPlatform: appBarPlatform, searchPlatform: searchPlatform, clockSource: clockSource);
 
     private sealed class EmptyWindowPlatform : IWindowPlatform
     {
@@ -42,7 +43,8 @@ internal static partial class DockSmoke
         {
             dock.Show();
             var buttons = Descendants(dock).OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
-            Program.Check(buttons.Select(b => b.Text).SequenceEqual(new[] { "Bloc de notas","Calculadora","Explorador","Cerrar" }), "Dock buttons");
+            Program.Check(buttons.Select(b => b.Name == "local-clock" ? b.AccessibleName : b.Text)
+                .SequenceEqual(["Bloc de notas", "Calculadora", "Explorador", "Reloj y calendario", "Buscar", "Cerrar"]), "Dock buttons");
             Program.Check(dock.CancelButton == buttons[^1], "Escape");
             var previousIcon = buttons[0].Image!.Width;
             var previousWidth = buttons[0].MinimumSize.Width;
@@ -126,7 +128,7 @@ internal static partial class DockSmoke
         CheckCalculatorOnly(reopened);
         Program.Check(store.LoadActive().Name == "Trabajo", "Cancel switched active profile");
         Edit(reopened, true, SwitchToDefault);
-        Program.Check(Descendants(reopened).OfType<Button>().Count(b => b.Visible) == 4 && store.LoadActive() == Profile.Default(),
+        Program.Check(Descendants(reopened).OfType<Button>().Count(b => b.Visible) == 6 && store.LoadActive() == Profile.Default(),
             "Switch did not restore default launchers");
         reopened.Close();
     }
@@ -136,7 +138,8 @@ internal static partial class DockSmoke
         Program.Check(dock.ApplicationGroups.Groups.Single(g => g.IsPinned).Launcher!.Id == "calculator",
             "Grouping did not follow the applied profile");
         var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
-        Program.Check(visible.Length == 2 && visible.Any(b => b.Text == "Cerrar") &&
+        Program.Check(visible.Length == 4 && visible.Any(b => b.Name == "local-clock") &&
+            visible.Any(b => b.Text == "Cerrar") && visible.Any(b => b.Name == "document-search") &&
             visible.Any(b => b.Text == "" && b.AccessibleName == "Calculadora" && b.Image != null),
             $"Wrong launchers, captions or accessible names: count={visible.Length}; " +
             string.Join(" | ", visible.Select(button => $"text='{button.Text}', name='{button.AccessibleName}', image={button.Image is not null}")));
