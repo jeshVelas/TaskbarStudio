@@ -89,7 +89,7 @@ internal static partial class Program
             Test("Brief AppBar-mode layout transition with simulated Shell reservation", DockPositionModeTests.GraphicalSmoke);
             return;
         }
-        if (args is ["--tray" or "--tray-shell" or "--measure-tray"] || args.SequenceEqual(["--windows-settings"]) || args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
+        if (args is ["--audio" or "--audio-read-only" or "--measure-audio" or "--tray" or "--tray-shell" or "--measure-tray"] || args.SequenceEqual(["--windows-settings"]) || args.SequenceEqual(["--clock-appbar-live"]) || args.SequenceEqual(["--clock-calendar"]) || args.SequenceEqual(["--system-access"]) || args.SequenceEqual(["--dock-smoke"]) || args.SequenceEqual(["--group-smoke"]) || args.SequenceEqual(["--window-integration"]) ||
             args.SequenceEqual(["--launch-smoke"]) || args is ["--verify-reopened-icon", _])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -97,6 +97,23 @@ internal static partial class Program
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2) { DockSmoke.VerifyReopenedIcon(args[1]); return; }
+            if (args[0] == "--audio")
+            {
+                Test("Master volume, mute, callbacks, endpoint changes and failures", _ => DockSmoke.AudioLogic());
+                Test("Rapid input, stale targets, pending writes and MTA cleanup", _ => DockSmoke.AudioQueue());
+                Test("Audio panel keyboard, themes, profiles, positioning and shutdown", DockSmoke.AudioSurface);
+                return;
+            }
+            if (args[0] == "--audio-read-only")
+            {
+                Test("Read-only Core Audio observation", _ => DockSmoke.ReadAudio());
+                return;
+            }
+            if (args[0] == "--measure-audio")
+            {
+                Test("Read-only audio panel resource samples", DockSmoke.MeasureAudio);
+                return;
+            }
             if (args[0] == "--tray")
             {
                 Test("Global tray preference defaults, migration, persistence and stale edits", DockSmoke.TrayPreference);

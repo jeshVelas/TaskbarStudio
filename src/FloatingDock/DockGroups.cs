@@ -48,6 +48,7 @@ internal sealed partial class DockForm
                     TextImageRelation = TextImageRelation.ImageAboveText, Tag = item };
                 var menu = new GroupWindowMenu(button, item, SynchronizeLatest,
                     (instance, action) => ExecuteSelection(item, instance, action));
+                menu.Opening += (_, _) => audioPanel?.Close();
                 entry = new(item, button, menu);
                 groupEntries.Add(group.Key, entry);
                 button.Click += (_, _) => ActivateItem(item);
@@ -96,6 +97,7 @@ internal sealed partial class DockForm
         Place(windowSeparator);
         Place(windowHeader);
         foreach (var entry in groupEntries.Values.Where(e => !e.Item.Group.IsPinned)) Place(entry.Button);
+        Place(audioButton);
         Place(systemButton);
         Place(clockButton);
         Place(searchButton);
