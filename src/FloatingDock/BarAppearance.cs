@@ -32,7 +32,6 @@ internal sealed class BarButton : Button
     private GraphicsPath? corners;
     private SolidBrush? backdrop;
     private Pen? edge;
-    private Pen? focus;
     private Size geometry;
     private int dpi;
     internal int OpenWindowCount { get; private set; }
@@ -58,17 +57,13 @@ internal sealed class BarButton : Button
         if (repaint) Invalidate();
     }
 
-    internal void SetOutline(Color background, Color border, Color ink)
+    internal void SetOutline(Color background, Color border)
     {
-        int width = Math.Max(1, LogicalToDeviceUnits(2));
-        if (backdrop?.Color == background && edge?.Color == border && focus?.Color == ink && focus.Width == width) return;
+        if (backdrop?.Color == background && edge?.Color == border) return;
         backdrop ??= new SolidBrush(background);
         edge ??= new Pen(border);
-        focus ??= new Pen(ink);
         backdrop.Color = background;
         edge.Color = border;
-        focus.Color = ink;
-        focus.Width = width;
         Invalidate();
     }
 
@@ -97,7 +92,7 @@ internal sealed class BarButton : Button
                 corners.AddPath(outline, false);
             }
             e.Graphics.FillPath(backdrop, corners!);
-            e.Graphics.DrawPath(Focused && ShowFocusCues ? focus! : edge!, outline!);
+            e.Graphics.DrawPath(edge!, outline!);
         }
         if (IsActiveWindow)
         {
@@ -130,7 +125,17 @@ internal sealed class BarButton : Button
             }
         }
         e.Graphics.SmoothingMode = smoothing;
+        if (Focused)
+        {
+            var bounds = ClientRectangle;
+            // Keep the bottom strip legible even on an empty pinned group.
+            if (Tag is GroupBarItem) bounds.Height -= LogicalToDeviceUnits(7);
+            KeyboardIndicator.Draw(e.Graphics, bounds, BackColor, DeviceDpi);
+        }
     }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
     protected override void Dispose(bool disposing)
     {
@@ -140,7 +145,6 @@ internal sealed class BarButton : Button
             corners?.Dispose();
             backdrop?.Dispose();
             edge?.Dispose();
-            focus?.Dispose();
         }
         base.Dispose(disposing);
     }

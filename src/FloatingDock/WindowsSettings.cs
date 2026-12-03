@@ -10,13 +10,14 @@ internal sealed class WindowsSettings(Action<string>? launch = null, TaskSchedul
 {
     internal const string General = "ms-settings:";
     internal const string Sound = "ms-settings:sound";
+    internal const string Location = "ms-settings:privacy-location";
     internal const string Network = "ms-settings:network-status";
     internal const string Bluetooth = "ms-settings:bluetooth";
     private int opening;
 
     internal async Task<SettingsOpenResult> OpenAsync(string target, CancellationToken token)
     {
-        if (target is not (General or Sound or Network or Bluetooth)) return SettingsOpenResult.NotAllowed;
+        if (target is not (General or Sound or Network or Bluetooth or Location)) return SettingsOpenResult.NotAllowed;
         token.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref opening, 1, 0) != 0) return SettingsOpenResult.Busy;
         try

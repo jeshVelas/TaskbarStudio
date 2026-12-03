@@ -48,7 +48,7 @@ internal sealed partial class DockForm
                     TextImageRelation = TextImageRelation.ImageAboveText, Tag = item };
                 var menu = new GroupWindowMenu(button, item, SynchronizeLatest,
                     (instance, action) => ExecuteSelection(item, instance, action));
-                menu.Opening += (_, _) => audioPanel?.Close();
+                menu.Opening += (_, _) => CloseNetworkAndAudio();
                 entry = new(item, button, menu);
                 groupEntries.Add(group.Key, entry);
                 button.Click += (_, _) => ActivateItem(item);
@@ -98,6 +98,7 @@ internal sealed partial class DockForm
         Place(windowHeader);
         foreach (var entry in groupEntries.Values.Where(e => !e.Item.Group.IsPinned)) Place(entry.Button);
         Place(audioButton);
+        Place(connectionsButton);
         Place(systemButton);
         Place(clockButton);
         Place(searchButton);
@@ -144,7 +145,7 @@ internal sealed partial class DockForm
         button.SetWindowState(view.Count, view.Minimized, view.Active);
         button.ForeColor = ink;
         var border = view.Active ? SystemColors.Highlight : BarAppearance.Mix(surface, ColorTranslator.FromHtml(theme.Colors.Border), 24);
-        button.SetOutline(BackColor, border, ink);
+        button.SetOutline(BackColor, border);
         string action = view.Count switch
         {
             0 => "Abrir aplicación",

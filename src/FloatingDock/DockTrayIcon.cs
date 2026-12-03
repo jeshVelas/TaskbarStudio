@@ -48,7 +48,7 @@ internal sealed partial class DockForm
         {
             if (TrayIcon != null) return;
             TrayIcon = new DockTrayIcon(ShowFromTray, HideToTray, Close, () => Visible && TrayCommandsAvailable);
-            TrayIcon.Menu.Opening += (_, _) => audioPanel?.Close();
+            TrayIcon.Menu.Opening += (_, _) => CloseNetworkAndAudio();
         }
         else if (TrayIcon != null)
         {
@@ -69,7 +69,7 @@ internal sealed partial class DockForm
             hiddenAppBarMonitor = screen.DeviceName;
         }
         calendar?.Close();
-        audioPanel?.Close();
+        CloseNetworkAndAudio();
         searchForm?.Close();
         settingsMenu.Close();
         systemMenu.Close();

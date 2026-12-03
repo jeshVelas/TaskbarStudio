@@ -74,7 +74,7 @@ internal sealed partial class DockForm : Form
     public DockForm(bool loadTest, ThemeCatalog themes, ProfileStore profiles, IReadOnlyList<IBarItem>? items = null,
         WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null,
         ISearchPlatform? searchPlatform = null, LocalClock? clockSource = null, WindowsSettings? windowsSettings = null,
-        Func<Action, IAudioEndpoint>? connectAudio = null)
+        Func<Action, IAudioEndpoint>? connectAudio = null, Func<ConnectionSession>? startConnections = null)
     {
         this.themes = themes;
         this.profiles = profiles;
@@ -83,6 +83,7 @@ internal sealed partial class DockForm : Form
         this.appBarPlatform = appBarPlatform ?? new Win32AppBarPlatform();
         documentSearch = new DocumentSearch(searchPlatform ?? new WindowsSearchPlatform());
         this.windowsSettings = windowsSettings ?? new WindowsSettings();
+        this.startConnections = startConnections ?? (() => new ConnectionSession());
         this.connectAudio = connectAudio ?? (signal => new CoreAudio(signal));
         clock = new MinuteClock(clockSource ?? new LocalClock());
         clock.Changed += RenderClock;
@@ -136,6 +137,7 @@ internal sealed partial class DockForm : Form
         windowHeader.Margin = new Padding(LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), LogicalToDeviceUnits(4), 0);
         row.Controls.Add(windowHeader);
         AddAudio();
+        AddConnections();
         AddSystemSettings();
         row.Controls.Add(clockButton);
         clockButton.Paint += (_, e) =>
@@ -149,7 +151,7 @@ internal sealed partial class DockForm : Form
         toolTips.SetToolTip(searchButton, searchButton.AccessibleDescription);
         searchButton.Click += (_, _) =>
         {
-            audioPanel?.Close();
+            CloseNetworkAndAudio();
             if (searchForm is null || searchForm.IsDisposed)
             {
                 searchForm = new DocumentSearchForm(documentSearch);
@@ -228,7 +230,7 @@ internal sealed partial class DockForm : Form
     private void SetAppBarMode(bool enabled, Rectangle? monitorBounds = null)
     {
         if (appBarTransition || enabled == appBarRegistered) return;
-        audioPanel?.Close();
+        CloseNetworkAndAudio();
         calendar?.Close();
         appBarTransition = true;
         try
@@ -333,7 +335,7 @@ internal sealed partial class DockForm : Form
 
     private void ConfigureTheme()
     {
-        audioPanel?.Close();
+        CloseNetworkAndAudio();
         try
         {
             var draft = profiles.BeginEdit();
@@ -362,7 +364,7 @@ internal sealed partial class DockForm : Form
     private void ApplyTheme()
     {
         if (Disposing || IsDisposed) return;
-        audioPanel?.Close();
+        CloseNetworkAndAudio();
         if (systemMenu.Visible) systemMenu.Close();
         calendar?.Close();
         // The anchor can move between edges or disappear under a different profile.
@@ -407,6 +409,8 @@ internal sealed partial class DockForm : Form
         Style(systemButton, surface);
         audioButton.Size = systemButton.Size;
         Style(audioButton, surface);
+        connectionsButton.Size = systemButton.Size;
+        Style(connectionsButton, surface);
         systemMenu.BackColor = surface;
         systemMenu.ForeColor = ink;
         clockButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(100), height);
@@ -447,7 +451,7 @@ internal sealed partial class DockForm : Form
             button.UseVisualStyleBackColor = highContrast;
             button.FlatAppearance.BorderSize = 0;
             var border = button == close ? background : BarAppearance.Mix(background, ColorTranslator.FromHtml(palette.Border), 24);
-            button.SetOutline(BackColor, border, ink);
+            button.SetOutline(BackColor, border);
             button.FlatAppearance.MouseOverBackColor = BarAppearance.Mix(background, ink, 10);
             button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(background, ink, 22);
             button.Margin = margin;
@@ -628,7 +632,7 @@ internal sealed partial class DockForm : Form
     {
         base.WndProc(ref message);
         if (message.Msg == 0x0218 && (long)message.WParam is 6 or 7 or 18) audioPanel?.ResumeAudio();
-        if (message.Msg == 0x007E) audioPanel?.Close();
+        if (message.Msg == 0x007E) CloseNetworkAndAudio();
         // NotifyIcon handles its own registration. Only renew the visible AppBar lease here.
         if (TaskbarCreated != 0 && message.Msg == TaskbarCreated && appBarRegistered && !stopping && !appBarTransition)
         {
@@ -742,6 +746,13 @@ internal sealed partial class DockForm : Form
             TrayIcon?.Dispose();
             TrayIcon = null;
             clock.Dispose();
+            connectionsPanel?.Dispose();
+            if (dockConnections != null)
+            {
+                dockConnections.Changed -= QueueLink;
+                dockConnections.Dispose();
+                dockConnections = null;
+            }
             audioPanel?.Dispose();
             calendar?.Dispose();
             searchForm?.Dispose();

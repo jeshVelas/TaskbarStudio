@@ -55,9 +55,12 @@ internal static partial class WindowIntegrationSmoke
         var other = WindowButtons(dock).Single();
         Check(other.AccessibilityObject.Description!.Contains("temporal") &&
             accessible.DefaultAction == "Restaurar ventana", "Temporary type or single minimized action missing");
-        Check(DockSmoke.Key(tile, Keys.Tab) && other.Focused &&
-            DockSmoke.Key(other, Keys.Shift | Keys.Tab) && tile.Focused &&
-            accessible.State.HasFlag(AccessibleStates.Focused), "Keyboard or accessible focus order");
+        string FocusedControl() => Descendants(dock).FirstOrDefault(c => c.Focused)?.AccessibleName ?? "(fuera del dock)";
+        Check(tile.Focused, $"Group update moved focus to {FocusedControl()}");
+        Check(DockSmoke.Key(tile, Keys.Tab) && other.Focused, $"Tab from pin reached {FocusedControl()}");
+        Check(DockSmoke.Key(other, Keys.Shift | Keys.Tab) && tile.Focused, $"Shift+Tab from group reached {FocusedControl()}");
+        Check(accessible.State.HasFlag(AccessibleStates.Focused),
+            $"Focused pin accessibility state: {accessible.State}; dock in foreground: {DockSmoke.GetForegroundWindow() == dock.Handle}");
         Check(PixelContrast(dotX, DotY()) >= 3 && PixelContrast(dotX + dotSize + 2, DotY()) < 3,
             "Single window did not paint exactly one open-window dot");
         double dark = MinimizedMark(12);

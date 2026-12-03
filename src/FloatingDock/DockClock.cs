@@ -110,7 +110,7 @@ internal sealed partial class DockForm
 
     private void ToggleCalendar()
     {
-        audioPanel?.Close();
+        CloseNetworkAndAudio();
         if (calendar != null) { calendar.Close(); return; }
         clock.Synchronize();
         calendar = new CalendarPopup(clock.Face.Day, BackColor, clockButton.BackColor, clockButton.ForeColor);

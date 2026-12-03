@@ -36,6 +36,23 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--connections" or "--connections-read-only" or "--measure-connections"])
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (args[0] == "--connections-read-only") Test("Windows, session, panel and dock link states (read only)", DockSmoke.ReadConnections);
+            else if (args[0] == "--measure-connections") Test("Idle connections panel and cleanup", DockSmoke.MeasureConnections);
+            else
+            {
+                Test("Native WLAN records, SSIDs, saved profiles and duplicates", _ => DockSmoke.NetworkList());
+                Test("Dock link badges, default adapter, focus geometry and session lifetime", DockSmoke.LinkPresentation);
+                Test("Adapters, events, selection, revalidation, connection results and cleanup", _ => DockSmoke.NetworkSession());
+                Test("Keyboard, coexistence, location, themes, profiles and both dock modes", DockSmoke.NetworkSurface);
+            }
+            return;
+        }
         if (args.SequenceEqual(["--grouping"]))
         {
             TestApplicationGroups();

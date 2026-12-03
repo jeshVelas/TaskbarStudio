@@ -65,7 +65,7 @@ internal static partial class DockSmoke
                 boxes.Single(c => c.Text.Contains("&nombres")).Checked = labels;
             });
             var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).OrderBy(b => b.Left).ToArray();
-            Program.Check(visible.Length == count + 5 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
+            Program.Check(visible.Length == count + 6 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
                 "Visible controls clipped or missing");
             Program.Check(visible.All(b => b.Top == visible[0].Top && b.Height == visible[0].Height) &&
                 visible.Zip(visible.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left), "Misaligned controls");
@@ -111,7 +111,7 @@ internal static partial class DockSmoke
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, nint parameter);
     private delegate bool EnumWindow(nint window, nint parameter);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
-    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder name, int capacity);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent, EnumWindow callback, nint parameter);

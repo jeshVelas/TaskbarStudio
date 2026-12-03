@@ -149,6 +149,7 @@ internal sealed partial class DockForm
         audioButton.Click += (_, _) =>
         {
             if (audioPanel != null) { audioPanel.Close(); return; }
+            connectionsPanel?.Close();
             calendar?.Close();
             systemMenu.Close();
             settingsMenu.Close();
@@ -160,8 +161,8 @@ internal sealed partial class DockForm
         };
         LocationChanged += (_, _) => audioPanel?.Place();
         audioButton.LocationChanged += (_, _) => audioPanel?.Place();
-        settingsMenu.Opening += (_, _) => audioPanel?.Close();
-        systemMenu.Opening += (_, _) => audioPanel?.Close();
+        settingsMenu.Opening += (_, _) => CloseNetworkAndAudio();
+        systemMenu.Opening += (_, _) => CloseNetworkAndAudio();
         row.Controls.Add(audioButton);
     }
 }
