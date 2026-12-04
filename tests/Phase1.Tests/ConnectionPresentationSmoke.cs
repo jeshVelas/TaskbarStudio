@@ -15,7 +15,7 @@ internal static partial class DockSmoke
         return picture;
     }
 
-    private static void CheckFocusFrame(Control control)
+    internal static void CheckFocusFrame(Control control)
     {
         Check(control.Focused, $"Focus missing on {control.Name}");
         using var pixels = Capture(control);

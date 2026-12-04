@@ -156,6 +156,13 @@ internal static partial class DockSmoke
             var slider = Descendants(panel).OfType<TrackBar>().Single();
             var mute = Descendants(panel).OfType<Button>().Single();
             WaitForSearch(() => slider.Enabled);
+            int[] Artwork()
+            {
+                var bitmap = (Bitmap)button.Image!;
+                return Enumerable.Range(0, bitmap.Width * bitmap.Height)
+                    .Select(i => bitmap.GetPixel(i % bitmap.Width, i / bitmap.Width).ToArgb()).ToArray();
+            }
+            var sounding = Artwork();
             Check(calendar.IsDisposed && panel.BackColor == dock.BackColor &&
                 Screen.FromControl(button).WorkingArea.Contains(panel.Bounds) && !panel.Bounds.IntersectsWith(dock.Bounds),
                 $"Popup layout: vertical={vertical}, calendarClosed={calendar.IsDisposed}, dock={dock.Bounds}, panel={panel.Bounds}");
@@ -167,18 +174,23 @@ internal static partial class DockSmoke
             Check(Key(slider, Keys.Tab) && mute.Focused, "Tab to mute");
             Key(mute, Keys.Space, dispatch: true);
             WaitForSearch(() => mute.Text == "Activar sonido");
+            var silent = Artwork();
+            Check(!sounding.SequenceEqual(silent) && button.AccessibleDescription!.Contains("silenciada"), "Mute artwork");
             fake.Current = fake.Current with { Muted = false, Percent = 35 };
             fake.Notify();
             WaitForSearch(() => slider.Value == 35 && mute.Text == "Silenciar");
             fake.Current = AudioState.Unavailable("Sin dispositivo");
             fake.Notify();
             WaitForSearch(() => !slider.Enabled && !mute.Enabled);
+            var unknown = Artwork();
+            Check(!unknown.SequenceEqual(silent) && !unknown.SequenceEqual(sounding), "Missing endpoint showed a known volume state");
             Check(!Descendants(panel).OfType<Label>().Any(l => l.Text == "35 %"), "Disconnect left stale percent");
             fake.Current = new("b", "Salida B", 52, false);
             fake.Notify();
             WaitForSearch(() => slider.Enabled && mute.Enabled && slider.Value == 52);
             var session = panel.Session!;
             Check(Key(mute, Keys.Escape) && panel.IsDisposed && button.Focused && session.Completion.Wait(4000), "Escape, focus or cleanup");
+            Check(Artwork().SequenceEqual(unknown), "Closed panel retained a stale mute state");
         }
         button.PerformClick();
         var last = dock.OwnedForms.OfType<AudioPanel>().Single();

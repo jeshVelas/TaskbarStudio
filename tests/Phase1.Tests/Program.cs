@@ -21,6 +21,11 @@ internal static partial class Program
     {
         var temp = Directory.CreateTempSubdirectory("taskbar-theme-test-");
         try { body(temp.FullName); Console.WriteLine("PASS " + name); passed++; }
+        catch (WindowIntegrationSmoke.DesktopUnavailable ex)
+        {
+            Console.Error.WriteLine($"BLOCKED {name}: {ex.Message}");
+            Environment.ExitCode = 2;
+        }
         finally { temp.Delete(recursive: true); }
     }
 
@@ -36,6 +41,19 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--measure-visual" or "--visual"])
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (args[0] == "--measure-visual") Test("Dock startup, theme changes and close", DockSmoke.MeasureVisual);
+            else
+            {
+                Test("Embedded artwork, fallbacks, alpha, contrast and DPI", DockSmoke.VisualResources);
+                Test("Dock artwork across themes, groups, modes, focus and disposal", DockSmoke.VisualSurface);
+            }
+            return;
+        }
         if (args is ["--connections" or "--connections-read-only" or "--measure-connections"])
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);

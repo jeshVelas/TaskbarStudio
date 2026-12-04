@@ -54,10 +54,10 @@ internal sealed partial class DockForm : Form
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Bitmap, byte> pendingWindowIcons = new();
     private readonly object iconGate = new();
     private int renderedSize;
-    private readonly ToolTip toolTips = new();
+    private readonly ToolTip toolTips = StudioStyle.CreateToolTip();
     private Profile profile;
     private Theme theme;
-    private bool highContrast;
+    private StudioStyle styleSheet;
     private bool repositionPending;
     private bool manuallyPositioned;
     private Point? dragOffset;
@@ -90,6 +90,8 @@ internal sealed partial class DockForm : Form
         icons = new IconRenderer(profiles.Icons);
         profile = profiles.LoadActive(out bool showTrayIcon);
         theme = themes.Resolve(profile);
+        styleSheet = StudioStyle.From(theme);
+        Font = StudioStyle.BodyFont;
         Text = "Taskbar Studio · Dock";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -182,7 +184,19 @@ internal sealed partial class DockForm : Form
         settingsMenu.Items.Add("Cerrar", null, (_, _) => Close());
         ContextMenuStrip = settingsMenu;
         ApplyAppBarMenuState();
-        Load += (_, _) => ApplyTheme();
+        Load += async (_, _) =>
+        {
+            bool pending = VisualCatalog.Current == null;
+            ApplyTheme();
+            if (!pending) return;
+            await VisualCatalog.Loading;
+            if (stopping || Disposing || IsDisposed) return;
+            RefreshDockArtwork();
+            renderedSize = 0;
+            RefreshIcons();
+            foreach (var entry in groupEntries.Values.Where(e => e.View?.Icon.BuiltIn == DockIcon.Explorer))
+                RefreshGroupIcon(entry);
+        };
         this.windowTracker.Changed += OnTrackedWindowsChanged;
         this.windowTracker.TrackingError += OnTrackingError;
         FormClosing += OnDockFormClosing;
@@ -370,30 +384,29 @@ internal sealed partial class DockForm : Form
         // The anchor can move between edges or disappear under a different profile.
         foreach (var entry in groupEntries.Values)
             if (entry.Menu.Visible) entry.Menu.Close();
-        highContrast = SystemInformation.HighContrast;
+        styleSheet = StudioStyle.From(theme);
         bool showLabels = profile.ShowLabels && !appBarRegistered;
-        var palette = theme.Colors;
         var layout = theme.Layout;
         SuspendLayout();
         row.SuspendLayout();
         row.FlowDirection = appBarRegistered ? FlowDirection.TopDown : FlowDirection.LeftToRight;
         row.WrapContents = !appBarRegistered;
         row.AutoScroll = true;
-        BackColor = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(palette.Background);
+        BackColor = styleSheet.Background;
         row.Padding = appBarRegistered ? new Padding(LogicalToDeviceUnits(2)) : new Padding(LogicalToDeviceUnits(layout.Padding));
         int gap = LogicalToDeviceUnits(layout.Gap);
-        var margin = new Padding(gap / 2, gap / 2, gap - gap / 2, gap - gap / 2);
+        var margin = StudioStyle.Margin(gap);
         int iconSize = LogicalToDeviceUnits(layout.IconSize);
-        int height = iconSize + LogicalToDeviceUnits(12) + (showLabels ? Font.Height : 0);
+        int height = iconSize + LogicalToDeviceUnits(2 * StudioStyle.TilePadding) + (showLabels ? Font.Height : 0);
         if (!appBarRegistered) height = Math.Max(height, Font.Height * 2 + LogicalToDeviceUnits(6));
-        var surface = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(palette.Button);
-        var ink = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(palette.Text);
+        var surface = styleSheet.Surface;
+        var ink = styleSheet.Text;
         grip.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(18), height);
         grip.Margin = margin;
         grip.Cursor = appBarRegistered ? Cursors.Default : Cursors.SizeAll;
         grip.Text = appBarRegistered ? "⋮" : "⠿";
         toolTips.SetToolTip(grip, appBarRegistered ? "AppBar experimental; cambia a modo flotante para mover" : "Arrastre para mover la barra · Alt + flechas");
-        grip.ForeColor = highContrast ? ink : BarAppearance.Mix(BackColor, ink, 70);
+        grip.ForeColor = styleSheet.HighContrast ? ink : BarAppearance.Mix(BackColor, ink, 70);
         foreach (var (item, button) in launchers)
         {
             button.Visible = item.IsVisible(profile);
@@ -402,29 +415,26 @@ internal sealed partial class DockForm : Form
                 TextRenderer.MeasureText(item.Label, Font).Width + LogicalToDeviceUnits(8)) : iconSize + LogicalToDeviceUnits(16);
             button.MinimumSize = new Size(appBarRegistered ? width : showLabels ? LogicalToDeviceUnits(layout.ButtonWidth) : width, 0);
             button.Size = new Size(width, height);
-            Style(button, surface);
+            styleSheet.Apply(button, surface, margin);
         }
         windowHeader.ForeColor = ink;
-        systemButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(34), height);
-        Style(systemButton, surface);
+        systemButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(StudioStyle.CompactButtonWidth), height);
+        styleSheet.Apply(systemButton, surface, margin);
         audioButton.Size = systemButton.Size;
-        Style(audioButton, surface);
+        styleSheet.Apply(audioButton, surface, margin);
         connectionsButton.Size = systemButton.Size;
-        Style(connectionsButton, surface);
+        styleSheet.Apply(connectionsButton, surface, margin);
         systemMenu.BackColor = surface;
         systemMenu.ForeColor = ink;
-        clockButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(100), height);
-        Style(clockButton, surface);
-        RenderClock();
+        clockButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) : LogicalToDeviceUnits(104 + StudioStyle.CalendarIconSize), height);
+        styleSheet.Apply(clockButton, surface, margin);
         searchButton.Text = showLabels ? "Buscar" : "";
         searchButton.Size = new Size(appBarRegistered ? AppBarControlWidth(margin) :
             Math.Max(iconSize + LogicalToDeviceUnits(16), TextRenderer.MeasureText(searchButton.Text, Font).Width + LogicalToDeviceUnits(10)), height);
-        Style(searchButton, surface);
-        var previousSearchIcon = searchButton.Image;
-        searchButton.Image = CreateSearchIcon(iconSize, ink);
-        previousSearchIcon?.Dispose();
+        styleSheet.Apply(searchButton, surface, margin);
+        RefreshDockArtwork();
         searchForm?.SetColors(BackColor, surface, ink);
-        windowSeparator.BackColor = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(palette.Border);
+        windowSeparator.BackColor = styleSheet.Divider;
         windowSeparator.Width = appBarRegistered ? Math.Max(1, ClientSize.Width - row.Padding.Horizontal - LogicalToDeviceUnits(4)) : LogicalToDeviceUnits(1);
         windowSeparator.Height = appBarRegistered ? LogicalToDeviceUnits(1) : LogicalToDeviceUnits(28);
         windowSeparator.Margin = appBarRegistered
@@ -435,28 +445,33 @@ internal sealed partial class DockForm : Form
         toolTips.SetToolTip(close, appBarRegistered ? "Retirar AppBar y cerrar (Escape)" : "Cerrar la barra (Esc)");
         close.Size = new Size(TextRenderer.MeasureText(close.Text, Font).Width + LogicalToDeviceUnits(12), height);
         if (appBarRegistered) close.Width = AppBarControlWidth(margin);
-        Style(close, BackColor);
+        styleSheet.Apply(close, BackColor, margin);
         SynchronizeGroups(true);
         RefreshIcons();
         row.ResumeLayout(false);
         ResumeLayout(false);
         FitToArea(Screen.FromControl(this).WorkingArea);
         PositionDock();
-
-        void Style(BarButton button, Color background)
-        {
-            button.FlatStyle = highContrast ? FlatStyle.Standard : FlatStyle.Flat;
-            button.BackColor = background;
-            button.ForeColor = ink;
-            button.UseVisualStyleBackColor = highContrast;
-            button.FlatAppearance.BorderSize = 0;
-            var border = button == close ? background : BarAppearance.Mix(background, ColorTranslator.FromHtml(palette.Border), 24);
-            button.SetOutline(BackColor, border);
-            button.FlatAppearance.MouseOverBackColor = BarAppearance.Mix(background, ink, 10);
-            button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(background, ink, 22);
-            button.Margin = margin;
-        }
     }
+
+    private void RefreshDockArtwork()
+    {
+        var catalog = VisualCatalog.Current;
+        int searchSize = ArtworkSize(searchButton);
+        searchButton.ReplaceImage(catalog?.Render(DockArtwork.Search, searchSize, styleSheet.Artwork)
+            ?? CreateSearchIcon(searchSize, styleSheet.Text));
+        systemButton.ReplaceImage(catalog?.Render(DockArtwork.Settings, ArtworkSize(systemButton), styleSheet.Artwork));
+        systemButton.Text = systemButton.Image == null ? "⚙" : "";
+        connectionsButton.ReplaceImage(catalog?.Render(DockArtwork.Wifi, ArtworkSize(connectionsButton), styleSheet.Artwork));
+        connectionsButton.Text = connectionsButton.Image == null ? "🌐" : "";
+        RefreshAudioArtwork();
+        clockButton.ReplaceImage(appBarRegistered ? null : catalog?.Render(DockArtwork.Calendar,
+            LogicalToDeviceUnits(StudioStyle.CalendarIconSize), styleSheet.Artwork));
+        RenderClock();
+    }
+
+    private int ArtworkSize(BarButton button) => Math.Max(1, Math.Min(LogicalToDeviceUnits(theme.Layout.IconSize),
+        Math.Min(button.Width, button.Height) - LogicalToDeviceUnits(StudioStyle.TilePadding)));
 
     private bool ShowLabels => profile.ShowLabels && !appBarRegistered;
     private static Bitmap CreateSearchIcon(int size, Color ink)
@@ -484,12 +499,11 @@ internal sealed partial class DockForm : Form
     private void RefreshIcons()
     {
         int size = LogicalToDeviceUnits(theme.Layout.IconSize);
-        if (renderedSize == size) return;
         foreach (var (item, button) in launchers)
         {
-            var previous = button.Image;
-            button.Image = item.CreateIcon(icons, profile, theme, size);
-            previous?.Dispose();
+            int target = ArtworkSize(button);
+            if (renderedSize != size || button.Image?.Width != target)
+                button.ReplaceImage(item.CreateIcon(icons, profile, theme, target));
         }
         renderedSize = size;
     }
@@ -667,7 +681,7 @@ internal sealed partial class DockForm : Form
         if (message.Msg == 0x0047 && appBarRegistered && !appBarPositioning)
             appBar?.NotifyWindowPositionChanged(); // WM_WINDOWPOSCHANGED
         if (message.Msg is 0x0015 or 0x001A && IsHandleCreated && Visible &&
-            highContrast != SystemInformation.HighContrast) ApplyTheme();
+            styleSheet.HighContrast != SystemInformation.HighContrast) ApplyTheme();
         if (message.Msg is 0x007E or 0x001A or 0x02E0) // display, settings or DPI change.
         {
             if (message.Msg == 0x007E) calendar?.Close();
@@ -756,19 +770,12 @@ internal sealed partial class DockForm : Form
             audioPanel?.Dispose();
             calendar?.Dispose();
             searchForm?.Dispose();
-            searchButton.Image?.Dispose();
-            searchButton.Image = null;
             systemButton.ContextMenuStrip = null;
             systemMenu.Dispose();
             backgroundWork.Dispose();
             settingsMenu.Dispose();
             foreach (var key in groupEntries.Keys.ToArray()) RemoveGroup(key);
             toolTips.Dispose();
-            foreach (var (_, button) in launchers)
-            {
-                button.Image?.Dispose();
-                button.Image = null;
-            }
         }
         base.Dispose(disposing);
     }

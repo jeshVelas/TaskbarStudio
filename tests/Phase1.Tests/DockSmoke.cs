@@ -46,8 +46,9 @@ internal static partial class DockSmoke
         {
             dock.Show();
             var buttons = Descendants(dock).OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
-            Program.Check(buttons.Select(b => b.Name == "local-clock" ? b.AccessibleName : b.Text)
-                .SequenceEqual(["Bloc de notas", "Calculadora", "Explorador", "🔊", "🌐", "⚙", "Reloj y calendario", "Buscar", "Cerrar"]), "Dock buttons");
+            Program.Check(buttons.Select(b => b.AccessibleName)
+                .SequenceEqual(["Bloc de notas", "Calculadora", "Explorador", "Audio", "Conexiones", "Configuración de Windows",
+                    "Reloj y calendario", "Buscar en Documentos", "Cerrar"]), "Dock buttons");
             Program.Check(dock.CancelButton == buttons[^1], "Escape");
             var previousIcon = buttons[0].Image!.Width;
             var previousWidth = buttons[0].MinimumSize.Width;

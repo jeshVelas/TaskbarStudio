@@ -1,0 +1,4 @@
+src/iconsdesing/**/*.svg text eol=lf
+src/iconsdesing/**/*.png -text
+src/iconsdesing/**/*.ico -text
+src/iconsdesing/**/README.txt text eol=lf

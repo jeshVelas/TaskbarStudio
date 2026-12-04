@@ -1,13 +1,21 @@
 using FloatingDock;
 using Personalization;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using WindowTracking;
 
 namespace Phase1.Tests;
 
 internal static partial class WindowIntegrationSmoke
 {
+    internal sealed class DesktopUnavailable(string message) : Exception(message);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint window);
+
     internal static void GroupAccessibility(string dir)
     {
+        if (!Environment.UserInteractive) throw new DesktopUnavailable("An interactive desktop is required.");
         var launcher = new TestLauncher();
         var platform = new FakePlatform();
         var source = new FakeSource();
@@ -16,11 +24,24 @@ internal static partial class WindowIntegrationSmoke
         using var dock = new DockForm(false, new ThemeCatalog(dir), new ProfileStore(dir), [launcher],
             tracker, actions, new DockPositionModeTests.FakeAppBarPlatform());
         dock.Show();
-        dock.Activate();
         WaitFor(() => source.Started.IsSet, "Tracker did not start");
         var tile = Descendants(dock).OfType<BarButton>().Single(b => b.Name == launcher.Id);
-        tile.Focus();
+        if (DockSmoke.GetForegroundWindow() != dock.Handle)
+        {
+            bool accepted = SetForegroundWindow(dock.Handle);
+            var wait = Stopwatch.StartNew();
+            while (DockSmoke.GetForegroundWindow() != dock.Handle && wait.Elapsed < TimeSpan.FromSeconds(3))
+                Pump(10);
+            RequireForeground($"initial activation, SetForegroundWindow={accepted}");
+        }
+        Program.Check(tile.Focus() && tile.Focused, $"Could not focus {tile.Name} on the active dock");
         var accessible = tile.AccessibilityObject;
+        void RequireForeground(string step)
+        {
+            if (DockSmoke.GetForegroundWindow() != dock.Handle)
+                throw new DesktopUnavailable($"{step}: dock outside foreground, active={Form.ActiveForm == dock}, " +
+                    $"control={tile.Name}, threadFocus={tile.Focused}, MSAA={tile.AccessibilityObject.State}");
+        }
         int L(int n) => tile.LogicalToDeviceUnits(n);
         double PixelContrast(int x, int y)
         {
@@ -56,11 +77,35 @@ internal static partial class WindowIntegrationSmoke
         Check(other.AccessibilityObject.Description!.Contains("temporal") &&
             accessible.DefaultAction == "Restaurar ventana", "Temporary type or single minimized action missing");
         string FocusedControl() => Descendants(dock).FirstOrDefault(c => c.Focused)?.AccessibleName ?? "(fuera del dock)";
-        Check(tile.Focused, $"Group update moved focus to {FocusedControl()}");
-        Check(DockSmoke.Key(tile, Keys.Tab) && other.Focused, $"Tab from pin reached {FocusedControl()}");
-        Check(DockSmoke.Key(other, Keys.Shift | Keys.Tab) && tile.Focused, $"Shift+Tab from group reached {FocusedControl()}");
-        Check(accessible.State.HasFlag(AccessibleStates.Focused),
-            $"Focused pin accessibility state: {accessible.State}; dock in foreground: {DockSmoke.GetForegroundWindow() == dock.Handle}");
+        RequireForeground("group update");
+        Program.Check(tile.Focused, $"Group update moved focus to {FocusedControl()}");
+        void CheckNavigation(string theme, bool vertical)
+        {
+            string context = $"{theme}, AppBar={vertical}";
+            RequireForeground(context);
+            Program.Check(dock.IsAppBarRegistered == vertical, context);
+            bool forward = DockSmoke.Key(tile, Keys.Tab);
+            var otherState = other.AccessibilityObject.State;
+            var pinAway = accessible.State;
+            RequireForeground(context);
+            Program.Check(forward && other.Focused && otherState.HasFlag(AccessibleStates.Focused) &&
+                !pinAway.HasFlag(AccessibleStates.Focused), $"Tab reached {FocusedControl()}, {context}");
+            bool backward = DockSmoke.Key(other, Keys.Shift | Keys.Tab);
+            var pinState = accessible.State;
+            RequireForeground(context);
+            Program.Check(backward && tile.Focused && pinState.HasFlag(AccessibleStates.Focused),
+                $"Shift+Tab reached {FocusedControl()}, MSAA={pinState}, {context}");
+            DockSmoke.CheckFocusFrame(tile);
+            Console.WriteLine($"Foreground verified, pin={tile.Name}, MSAA={pinState}, {context}");
+        }
+        void CheckBothModes(string theme)
+        {
+            CheckNavigation(theme, false);
+            dock.SelectAppBarMode(true);
+            CheckNavigation(theme, true);
+            dock.SelectAppBarMode(false);
+        }
+        CheckBothModes("minimal-dark");
         Check(PixelContrast(dotX, DotY()) >= 3 && PixelContrast(dotX + dotSize + 2, DotY()) < 3,
             "Single window did not paint exactly one open-window dot");
         double dark = MinimizedMark(12);
@@ -70,6 +115,9 @@ internal static partial class WindowIntegrationSmoke
             themes.SelectedItem = themes.Items.Cast<Theme>().Single(t => t.Id == "minimal-light");
         });
         double light = MinimizedMark(12);
+        RequireForeground("after theme dialog");
+        Program.Check(tile.Focus(), "Could not focus the pin after changing theme");
+        CheckBothModes("minimal-light");
         Console.WriteLine($"Minimized marker/surface contrast, dark={dark:F2}, light={light:F2}");
         Check(dark >= 3 && light >= 3, "Minimized marker contrast below 3:1");
 

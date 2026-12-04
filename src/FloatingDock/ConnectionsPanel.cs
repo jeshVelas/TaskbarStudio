@@ -322,7 +322,7 @@ internal sealed partial class DockForm
 
     private void DrawLink(object? sender, PaintEventArgs e)
     {
-        // Reuse the existing globe. The small text mark is independent of the network service.
+        // Paint the current link badge over the cached artwork.
         string mark = DisplayedLink switch
         {
             WifiLink.Connected => "✓", WifiLink.Disconnected => "×", WifiLink.RadioOff => "–",

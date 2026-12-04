@@ -136,7 +136,7 @@ internal static partial class Program
             File.Delete(path);
             Check(Read() == Color.Blue.ToArgb(), "Cached image reloaded");
             renderer.Clear();
-            using var builtin = DockIcons.Render(DockIcon.Explorer, 28);
+            using var builtin = VisualCatalog.Loading.GetAwaiter().GetResult().Render(DockArtwork.Explorer, 28, StudioStyle.From(theme).Artwork)!;
             Check(Read() == Center(builtin), "Missing theme icon");
             File.WriteAllText(path, "broken");
             renderer.Clear();

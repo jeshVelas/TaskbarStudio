@@ -122,7 +122,13 @@ internal sealed class ThemeSettings : Form
         Controls.Add(content);
         AcceptButton = apply;
         CancelButton = cancel;
-        Shown += (_, _) => profiles.Focus();
+        Shown += async (_, _) =>
+        {
+            profiles.Focus();
+            if (VisualCatalog.Current != null) { UpdatePreview(); return; }
+            await VisualCatalog.Loading;
+            if (!Disposing && !IsDisposed) UpdatePreview();
+        };
     }
 
     private void CaptureOptions() => draft.Configure(((Theme)choices.SelectedItem!).Id, labels.Checked,
@@ -168,6 +174,7 @@ internal sealed class ThemeSettings : Form
     {
         if (choices.SelectedItem is not Theme selectedTheme) return;
         var previous = preview.Image;
+        preview.BackColor = StudioStyle.From(selectedTheme).Surface;
         preview.Image = iconRenderer.Render(SelectedApp, draft.Selected, selectedTheme, LogicalToDeviceUnits(40), draft);
         previous?.Dispose();
         restoreIcon.Enabled = draft.Selected.Icons.Get(SelectedApp) != null;

@@ -46,7 +46,7 @@ internal sealed class MinuteClock : IDisposable
 internal sealed partial class DockForm
 {
     private readonly BarButton clockButton = new() { Name = "local-clock", AccessibleName = "Reloj y calendario",
-        AccessibleRole = AccessibleRole.PushButton, UseMnemonic = false };
+        AccessibleRole = AccessibleRole.PushButton, UseMnemonic = false, TextImageRelation = TextImageRelation.ImageBeforeText };
     private readonly MinuteClock clock;
     private CalendarPopup? calendar;
 
@@ -61,7 +61,7 @@ internal sealed partial class DockForm
         }
         else
         {
-            int width = Math.Max(1, clockButton.Width - LogicalToDeviceUnits(6));
+            int width = Math.Max(1, clockButton.Width - LogicalToDeviceUnits(8) - (clockButton.Image?.Width ?? 0));
             string Fit(string value) => TextRenderer.MeasureText(value, Font, Size.Empty,
                 TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width <= width ? value : Ellipsize(value, width, Font);
             string text = Fit(face.Time) + Environment.NewLine + Fit(face.ShortDate);

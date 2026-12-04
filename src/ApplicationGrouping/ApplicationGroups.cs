@@ -16,8 +16,8 @@ public interface IGroupLauncher
     bool IsVisible(Profile profile);
 }
 
-// Resolution order: profile, theme, representative window (temporary groups),
-// built-in artwork, generic fallback. These references never own graphics resources.
+// Resolution order: profile, theme, built-in artwork, representative window (temporary groups),
+// generic fallback. These references never own graphics resources.
 public sealed record GroupIcon(string? ProfileIcon = null, string? ThemeIcon = null,
     DockIcon? BuiltIn = null, WindowInstance? Window = null);
 

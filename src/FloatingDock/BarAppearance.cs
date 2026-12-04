@@ -39,6 +39,13 @@ internal sealed class BarButton : Button
     private int minimizedCount;
     internal bool IsMinimizedWindow => OpenWindowCount > 0 && minimizedCount == OpenWindowCount;
 
+    internal void ReplaceImage(Bitmap? image)
+    {
+        var previous = Image;
+        Image = image;
+        previous?.Dispose();
+    }
+
     internal void SetActionDescription(string action, string description)
     {
         if (AccessibleDefaultActionDescription != action) AccessibleDefaultActionDescription = action;
@@ -85,7 +92,7 @@ internal sealed class BarButton : Button
                 corners?.Dispose();
                 outline = new GraphicsPath();
                 var rect = new RectangleF(1, 1, Width - 2, Height - 2);
-                float radius = Math.Min(LogicalToDeviceUnits(9), Math.Min(rect.Width, rect.Height) / 2);
+                float radius = Math.Min(LogicalToDeviceUnits(StudioStyle.CornerRadius), Math.Min(rect.Width, rect.Height) / 2);
                 outline.AddRoundedRectangle(rect, new SizeF(radius, radius));
                 corners = new GraphicsPath(FillMode.Alternate);
                 corners.AddRectangle(ClientRectangle);
@@ -141,6 +148,7 @@ internal sealed class BarButton : Button
     {
         if (disposing)
         {
+            ReplaceImage(null);
             outline?.Dispose();
             corners?.Dispose();
             backdrop?.Dispose();

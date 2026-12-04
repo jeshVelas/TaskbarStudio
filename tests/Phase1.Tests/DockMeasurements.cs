@@ -7,6 +7,35 @@ namespace Phase1.Tests;
 
 internal static partial class DockSmoke
 {
+    internal static void MeasureVisual(string directory)
+    {
+        using var process = Process.GetCurrentProcess();
+        void Sample(string phase, double ms)
+        {
+            process.Refresh();
+            Console.WriteLine(FormattableString.Invariant(
+                $"{phase},{ms:F1},{process.PrivateMemorySize64 / 1048576d:F2},{process.WorkingSet64 / 1048576d:F2},{DesktopProbe.GetGuiResources(process.Handle, 0)},{DesktopProbe.GetGuiResources(process.Handle, 1)}"));
+        }
+
+        Console.WriteLine("phase,ms,private_MiB,ws_MiB,gdi,user");
+        for (int cycle = 1; cycle <= 3; cycle++)
+        {
+            var clock = Stopwatch.StartNew();
+            using var dock = CreateIsolatedDock(false, new ThemeCatalog(directory), new ProfileStore(directory));
+            dock.Show();
+            dock.Update();
+            Sample($"open-{cycle}", clock.Elapsed.TotalMilliseconds);
+            clock.Restart();
+            for (int i = 0; i < 6; i++)
+                Select(dock, i % 2 == 0 ? "minimal-light" : ThemeCatalog.DefaultId, true);
+            Sample($"themes-{cycle}", clock.Elapsed.TotalMilliseconds);
+            clock.Restart();
+            dock.Close();
+            Application.DoEvents();
+            Sample($"close-{cycle}", clock.Elapsed.TotalMilliseconds);
+        }
+    }
+
     // Opt-in interactive run. The real dock and the measuring code share this process.
     internal static void MeasureProfileAppBar(string directory)
     {

@@ -15,6 +15,7 @@ internal sealed class AudioPanel : Form
         AccessibleName = "Estado del audio", TextAlign = ContentAlignment.MiddleLeft };
     private AudioSession? session;
     internal AudioSession? Session => session;
+    internal event Action<bool?>? MuteDisplayed;
     private string? displayedId;
     private bool displayedMute;
     private int posted;
@@ -112,6 +113,7 @@ internal sealed class AudioPanel : Form
         mute.Text = mute.AccessibleName = displayedMute ? "Activar sonido" : "Silenciar";
         status.Text = snapshot.Error ?? (displayedMute ? "Silenciado" : "");
         status.AccessibleDescription = status.Text;
+        MuteDisplayed?.Invoke(snapshot.Muted);
         if (firstDevice && ContainsFocus) slider.Focus();
     }
 
@@ -141,6 +143,29 @@ internal sealed partial class DockForm
     private readonly BarButton audioButton = new() { Name = "audio", Text = "🔊", AccessibleName = "Audio",
         AccessibleRole = AccessibleRole.PushButton };
     private AudioPanel? audioPanel;
+    private bool? displayedDockMute;
+
+    private void SetAudioPresentation(bool? muted)
+    {
+        if (displayedDockMute == muted || stopping) return;
+        displayedDockMute = muted;
+        RefreshAudioArtwork();
+    }
+
+    private void RefreshAudioArtwork()
+    {
+        audioButton.ReplaceImage(VisualCatalog.Current?.Render(DockArtwork.Volume, ArtworkSize(audioButton),
+            styleSheet.Artwork, displayedDockMute));
+        audioButton.Text = audioButton.Image == null ? displayedDockMute switch { true => "🔇", false => "🔊", null => "♩" } : "";
+        string description = displayedDockMute switch
+        {
+            true => "Salida silenciada · Abrir audio",
+            false => "Sonido activado · Abrir audio",
+            null => "Cambiar el volumen y el silencio de la salida predeterminada."
+        };
+        audioButton.SetActionDescription("Abrir audio", description);
+        toolTips.SetToolTip(audioButton, description);
+    }
 
     private void AddAudio()
     {
@@ -155,7 +180,8 @@ internal sealed partial class DockForm
             settingsMenu.Close();
             foreach (var entry in groupEntries.Values) entry.Menu.Close();
             audioPanel = new AudioPanel(audioButton, appBarRegistered, BackColor, audioButton.ForeColor, audioButton.BackColor, connectAudio);
-            audioPanel.FormClosed += (_, _) => audioPanel = null;
+            audioPanel.MuteDisplayed += SetAudioPresentation;
+            audioPanel.FormClosed += (_, _) => { audioPanel = null; SetAudioPresentation(null); };
             audioPanel.Place();
             audioPanel.Show(this);
         };

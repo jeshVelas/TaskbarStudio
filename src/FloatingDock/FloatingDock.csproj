@@ -3,9 +3,18 @@
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <DockArtworkFolder>../iconsdesing/taskbar_minimal_icons_svg_png_ico/png</DockArtworkFolder>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="TaskbarStudio.ico" />
+    <None Include="../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
+    <DockArtworkFile Include="$(DockArtworkFolder)/02_busqueda.png;$(DockArtworkFolder)/04_explorador_archivos.png;
+                             $(DockArtworkFolder)/07_ajustes.png;$(DockArtworkFolder)/12_calendario.png;
+                             $(DockArtworkFolder)/13_wifi.png;$(DockArtworkFolder)/15_volumen.png" />
+    <EmbeddedResource Include="@(DockArtworkFile->Exists())"
+                      LogicalName="FloatingDock.Artwork.%(Filename)%(Extension)" />
     <ProjectReference Include="../Personalization/Personalization.csproj" />
     <ProjectReference Include="../ApplicationGrouping/ApplicationGrouping.csproj" />
     <ProjectReference Include="../WindowTracking/WindowTracking.csproj" />

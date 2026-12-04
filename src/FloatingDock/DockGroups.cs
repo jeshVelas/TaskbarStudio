@@ -67,7 +67,7 @@ internal sealed partial class DockForm
                 if (view.Icon.Window != previous?.Icon.Window)
                 {
                     entry.Item.SetWindowIcon(null);
-                    entry.NeedsWindowIcon = view.Icon.Window.HasValue;
+                    entry.NeedsWindowIcon = view.Icon.Window.HasValue && view.Icon.BuiltIn == null;
                 }
                 entry.View = view;
                 var size = entry.Button.Size;
@@ -115,36 +115,28 @@ internal sealed partial class DockForm
     private void UpdateGroupButton(GroupEntry entry, GroupView view, bool style)
     {
         var button = entry.Button;
-        var ink = highContrast ? SystemColors.ControlText : ColorTranslator.FromHtml(theme.Colors.Text);
-        var surface = highContrast ? SystemColors.Control : ColorTranslator.FromHtml(theme.Colors.Button);
+        var surface = styleSheet.Surface;
         bool allMinimized = view.Count > 0 && view.Minimized == view.Count;
         if (style)
         {
             var layout = theme.Layout;
             int size = LogicalToDeviceUnits(layout.IconSize);
             int gap = LogicalToDeviceUnits(layout.Gap);
-            var margin = new Padding(gap / 2, gap / 2, gap - gap / 2, gap - gap / 2);
+            var margin = StudioStyle.Margin(gap);
             button.Text = ShowLabels ? Ellipsize(view.Label, LogicalToDeviceUnits(180), Font) : string.Empty;
             int minimum = LogicalToDeviceUnits(layout.ButtonWidth);
             int width = appBarRegistered ? AppBarControlWidth(margin) : ShowLabels
                 ? Math.Max(minimum, TextRenderer.MeasureText(button.Text, Font).Width + LogicalToDeviceUnits(8))
                 : size + LogicalToDeviceUnits(16);
             button.MinimumSize = new Size(ShowLabels ? minimum : width, 0);
-            button.Size = new Size(width, size + LogicalToDeviceUnits(12) + (ShowLabels ? Font.Height : 0));
-            button.Margin = margin;
-            button.FlatStyle = highContrast ? FlatStyle.Standard : FlatStyle.Flat;
-            button.FlatAppearance.BorderSize = 0;
-            button.UseVisualStyleBackColor = highContrast;
-            button.BackColor = surface;
-            button.FlatAppearance.MouseOverBackColor = BarAppearance.Mix(surface, ink, 10);
-            button.FlatAppearance.MouseDownBackColor = BarAppearance.Mix(surface, ink, 22);
+            button.Size = new Size(width, size + LogicalToDeviceUnits(2 * StudioStyle.TilePadding) + (ShowLabels ? Font.Height : 0));
+            styleSheet.Apply(button, surface, margin);
         }
         button.Name = entry.Item.Id;
         string name = view.Count > 1 ? $"{view.Label}, grupo de {view.Count} ventanas" : view.Label;
         if (button.AccessibleName != name) button.AccessibleName = name;
         button.SetWindowState(view.Count, view.Minimized, view.Active);
-        button.ForeColor = ink;
-        var border = view.Active ? SystemColors.Highlight : BarAppearance.Mix(surface, ColorTranslator.FromHtml(theme.Colors.Border), 24);
+        var border = view.Active ? styleSheet.Artwork : styleSheet.Edge(surface);
         button.SetOutline(BackColor, border);
         string action = view.Count switch
         {
@@ -192,9 +184,7 @@ internal sealed partial class DockForm
 
     private void RefreshGroupIcon(GroupEntry entry)
     {
-        var previous = entry.Button.Image;
-        entry.Button.Image = entry.Item.CreateIcon(icons, profile, theme, LogicalToDeviceUnits(theme.Layout.IconSize));
-        previous?.Dispose();
+        entry.Button.ReplaceImage(entry.Item.CreateIcon(icons, profile, theme, ArtworkSize(entry.Button)));
     }
 
     private void StartIconLoads()
@@ -252,8 +242,6 @@ internal sealed partial class DockForm
         toolTips.SetToolTip(entry.Button, null);
         entry.Button.ContextMenuStrip = null;
         entry.Menu.Dispose();
-        entry.Button.Image?.Dispose();
-        entry.Button.Image = null;
         entry.Item.Dispose();
         entry.Button.Dispose();
     }
