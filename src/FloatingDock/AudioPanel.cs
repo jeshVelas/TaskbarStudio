@@ -6,14 +6,13 @@ internal sealed class AudioPanel : Form
     private readonly bool vertical;
     private readonly Func<Action, IAudioEndpoint>? connect;
     private readonly AudioSession? sharedSession;
-    private readonly Label device = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
-        AccessibleName = "Dispositivo de salida", UseMnemonic = false };
+    private readonly Label device;
     private readonly TrackBar slider = new() { Name = "volume", Dock = DockStyle.Fill, Minimum = 0, Maximum = 100,
         SmallChange = 1, LargeChange = 5, TickStyle = TickStyle.None, AccessibleName = "Volumen maestro", Enabled = false };
-    private readonly Label percent = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, Text = "—" };
+    private readonly Label percent = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, Text = "—",
+        AccessibleName = "Porcentaje de volumen" };
     private readonly Button mute = new() { Name = "mute", Text = "Silenciar", AutoSize = true, Enabled = false };
-    private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Consultando la salida de audio…",
-        AccessibleName = "Estado del audio", TextAlign = ContentAlignment.MiddleLeft };
+    private readonly Label status;
     private AudioSession? session;
     private bool ownsSession;
     internal AudioSession? Session => session;
@@ -41,31 +40,29 @@ internal sealed class AudioPanel : Form
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = MinimizeBox = MaximizeBox = false;
-        BackColor = slider.BackColor = background;
-        ForeColor = ink;
-        mute.BackColor = surface;
-        mute.ForeColor = ink;
-        ClientSize = new Size(320, 154);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 3, RowCount = 4 };
-        layout.ColumnStyles.Add(new(SizeType.Absolute, 32));
+        var presentation = PanelPresentation.FromColors(background, surface, ink);
+        presentation.ApplySurface(this);
+        PanelPresentation.Initialize(this);
+        slider.BackColor = BackColor;
+        ClientSize = new Size(320, 264);
+        var layout = presentation.Body(7, columns: 2);
         layout.ColumnStyles.Add(new(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new(SizeType.Absolute, 56));
-        layout.RowStyles.Add(new(SizeType.Percent, 28));
-        layout.RowStyles.Add(new(SizeType.Percent, 26));
-        layout.RowStyles.Add(new(SizeType.Percent, 27));
-        layout.RowStyles.Add(new(SizeType.Percent, 19));
-        var speaker = new Label { Dock = DockStyle.Fill, Text = "🔊", TextAlign = ContentAlignment.MiddleCenter,
-            AccessibleName = "Salida de audio" };
-        layout.Controls.Add(speaker, 0, 0);
-        layout.Controls.Add(device, 1, 0);
-        layout.SetColumnSpan(device, 2);
-        layout.Controls.Add(slider, 0, 1);
-        layout.SetColumnSpan(slider, 2);
-        layout.Controls.Add(percent, 2, 1);
-        layout.Controls.Add(mute, 0, 2);
-        layout.SetColumnSpan(mute, 3);
-        layout.Controls.Add(status, 0, 3);
-        layout.SetColumnSpan(status, 3);
+        device = presentation.Information("Dispositivo de salida", 300);
+        status = presentation.Information("Estado del audio", 300);
+        PanelPresentation.SetMessage(status, "Consultando la salida de audio…");
+        Add(presentation.Heading("Audio", DockArtwork.Volume), 0);
+        Add(presentation.Separator(), 1);
+        Add(device, 2);
+        slider.Height = 40;
+        slider.Margin = new Padding(0, 0, PanelPresentation.RowGap, PanelPresentation.RowGap);
+        layout.Controls.Add(slider, 0, 3);
+        layout.Controls.Add(percent, 1, 3);
+        Add(status, 4);
+        Add(presentation.Separator(), 5);
+        var actions = presentation.Actions(mute);
+        actions.TabIndex = 1;
+        Add(actions, 6);
         Controls.Add(layout);
         slider.TabIndex = 0;
         mute.TabIndex = 1;
@@ -85,6 +82,13 @@ internal sealed class AudioPanel : Form
             session.Changed += QueueRender;
             Render();
         };
+
+        void Add(Control control, int row)
+        {
+            control.Dock = DockStyle.Fill;
+            layout.Controls.Add(control, 0, row);
+            layout.SetColumnSpan(control, 2);
+        }
     }
 
     internal void ResumeAudio() => session?.Resume();
@@ -93,6 +97,7 @@ internal sealed class AudioPanel : Form
     {
         var rect = anchor.RectangleToScreen(anchor.ClientRectangle);
         var area = Screen.FromRectangle(rect).WorkingArea;
+        MaximumSize = area.Size;
         var bar = anchor.FindForm()?.Bounds ?? rect;
         int gap = LogicalToDeviceUnits(3);
         var position = vertical ? new Point(bar.Right + gap, rect.Top) :
@@ -122,8 +127,8 @@ internal sealed class AudioPanel : Form
         slider.Value = snapshot.Percent ?? 0;
         percent.Text = slider.Enabled ? $"{snapshot.Percent} %" : "—";
         mute.Text = mute.AccessibleName = displayedMute ? "Activar sonido" : "Silenciar";
-        status.Text = snapshot.Error ?? (displayedMute ? "Silenciado" : "");
-        status.AccessibleDescription = status.Text;
+        PanelPresentation.SetMessage(status, snapshot.Error ?? (displayedMute ? "Silenciado" : ""),
+            error: snapshot.Error != null);
         MuteDisplayed?.Invoke(snapshot.Muted);
         if (firstDevice && ContainsFocus) slider.Focus();
     }

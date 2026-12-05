@@ -327,9 +327,9 @@ internal static partial class DockSmoke
             {
                 var cancel = Descendants(dialog).OfType<Button>().Single(b => b.Text == "Cancelar");
                 var yes = Descendants(dialog).OfType<Button>().Single(b => b.Text == "Cambiar de red");
-                CheckFocusFrame(cancel);
+                CheckNativePanelFocus(cancel);
                 Key(cancel, Keys.Tab, dispatch: true);
-                CheckFocusFrame(yes);
+                CheckNativePanelFocus(yes);
                 Key(yes, Keys.Escape, dispatch: true);
             }
             catch (Exception e) { failure = e; }

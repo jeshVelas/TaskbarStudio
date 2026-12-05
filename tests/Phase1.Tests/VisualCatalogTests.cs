@@ -65,6 +65,22 @@ internal static partial class DockSmoke
             IconRenderer.RenderIdentifiedApplication(chrome, BraveWindow("chrome"), ThemeCatalog.Default, 24) == null &&
             IconRenderer.RenderIdentifiedApplication(ambiguous, BraveWindow("chrome", "Brave - Private Window"), ThemeCatalog.Default, 24) == null,
             "Do not assign Brave artwork from a different executable or an ambiguous app title/id");
+        var observedBraveAppId = WindowTracking.ApplicationIdentity.FromAppId("Brave")!;
+        Check(VisualCatalog.ResolveIdentifiedApplicationResource(observedBraveAppId,
+                AppWindows(observedBraveAppId, "brave", "Unrelated document title")) == "13_brave" &&
+            VisualCatalog.ResolveIdentifiedApplicationResource(observedBraveAppId,
+                AppWindows(observedBraveAppId, "BRAVE")) == "13_brave",
+            "Observed Brave AppUserModelId resolves with corroborating process metadata, independently of title");
+        Check(VisualCatalog.ResolveIdentifiedApplicationResource(observedBraveAppId, []) == null &&
+            VisualCatalog.ResolveIdentifiedApplicationResource(null, AppWindows(null, "brave")) == null &&
+            new string?[] { null, "chrome", "msedge", "ApplicationFrameHost", "brave-helper" }.All(process =>
+                VisualCatalog.ResolveIdentifiedApplicationResource(observedBraveAppId,
+                    AppWindows(observedBraveAppId, process)) == null) &&
+            VisualCatalog.ResolveIdentifiedApplicationResource(observedBraveAppId,
+                AppWindows(observedBraveAppId, "brave").Append(AppWindows(observedBraveAppId, "chrome")[0])) == null &&
+            VisualCatalog.ResolveIdentifiedApplicationResource(WindowTracking.ApplicationIdentity.FromAppId("Brave.Unverified"),
+                AppWindows(observedBraveAppId, "brave")) == null,
+            "Missing, unrecognized or mixed metadata must not receive the Brave catalog icon");
         var candidates = new (string Exe, string Asset)[]
         {
             ("brave.exe", "13_brave"), ("notepad.exe", "31_notas"), ("winword.exe", "01_word"), ("excel.exe", "02_excel"),
@@ -82,6 +98,18 @@ internal static partial class DockSmoke
             var windows = AppWindows(identity, process);
             Check(VisualCatalog.ResolveIdentifiedApplicationResource(identity, windows) == asset,
                 $"Exact executable association was not resolved for {exe}");
+            foreach (var theme in new[] { ThemeCatalog.Default, new ThemeCatalog(dir).Load("minimal-light") })
+            foreach (int size in new[] { 24, 30, 36, 48 })
+            {
+                using var artwork = IconRenderer.RenderIdentifiedApplication(identity, windows, theme, size);
+                if (!localFull)
+                {
+                    Check(artwork == null, "PublicFallback must not supply pending application artwork");
+                    continue;
+                }
+                Check(artwork != null, $"Missing catalog artwork for {exe}");
+                CheckArtworkTint(artwork!, StudioStyle.From(theme).Artwork, $"{exe}, {theme.Id}, {size}px");
+            }
         }
         var braveAndChrome = BraveWindow("brave").Append(BraveWindow("chrome")[0]).ToArray();
         Check(VisualCatalog.ResolveIdentifiedApplicationResource(brave, braveAndChrome) == null &&
@@ -101,18 +129,23 @@ internal static partial class DockSmoke
             Enumerable.Range(0, bitmap.Width * bitmap.Height).SelectMany(i => BitConverter.GetBytes(
                 bitmap.GetPixel(i % bitmap.Width, i / bitmap.Width).ToArgb())).ToArray()));
         var braveIdentity = WindowTracking.ApplicationIdentity.FromExecutable(@"C:\Apps\Brave\brave.exe")!;
-        var braveTrackedWindow = BraveWindow("brave")[0];
+        foreach (var groupIdentity in new[] { braveIdentity, observedBraveAppId })
+        foreach (var groupTheme in new[] { ThemeCatalog.Default, new ThemeCatalog(dir).Load("minimal-light") })
         using (var groups = new ApplicationGroups(LauncherItem.BuiltIns.OfType<IGroupLauncher>()))
         {
+            var braveTrackedWindow = AppWindows(groupIdentity, "brave")[0];
             var profile = Profile.Default();
-            groups.SetProfile(profile, ThemeCatalog.Default);
-            groups.Reconcile(new(1, [braveTrackedWindow with { Application = braveIdentity }]));
-            using var item = new GroupBarItem(groups.Groups.Single(group => group.Key.Application == braveIdentity), _ => { });
+            groups.SetProfile(profile, groupTheme);
+            groups.Reconcile(new(1, [braveTrackedWindow]));
+            using var item = new GroupBarItem(groups.Groups.Single(group => group.Key.Application == groupIdentity), _ => { });
+            var nativeIcon = new Bitmap(24, 24);
+            using (var graphics = Graphics.FromImage(nativeIcon)) graphics.Clear(Color.OrangeRed);
+            item.SetWindowIcon(nativeIcon);
             var renderer = new IconRenderer(new IconResources(dir));
-            using var groupIcon = item.CreateIcon(renderer, profile, ThemeCatalog.Default, 24);
-            using var resolvedIcon = IconRenderer.RenderIdentifiedApplication(braveIdentity, [braveTrackedWindow], ThemeCatalog.Default, 24);
+            using var groupIcon = item.CreateIcon(renderer, profile, groupTheme, 24);
+            using var resolvedIcon = IconRenderer.RenderIdentifiedApplication(groupIdentity, [braveTrackedWindow], groupTheme, 24);
             Check(groupIcon.Size == new Size(24, 24), "Brave group must retain a usable icon when integrated art is unavailable");
-            var ink = StudioStyle.From(ThemeCatalog.Default).Artwork;
+            var ink = StudioStyle.From(groupTheme).Artwork;
             bool hasExpectedTint = Enumerable.Range(0, groupIcon.Width).Any(x =>
                 Enumerable.Range(0, groupIcon.Height).Any(y =>
                 {
@@ -127,29 +160,46 @@ internal static partial class DockSmoke
                     return pixel.A >= 128 && pixel.R > 100 && pixel.R > pixel.G * 1.25 && pixel.R > pixel.B * 1.25;
                 }));
             if (localFull)
+            {
+                CheckArtworkTint(groupIcon, ink, $"Brave group, {groupIdentity.Kind}, {groupTheme.Id}");
                 Check(resolvedIcon != null && Pixels(groupIcon) == Pixels(resolvedIcon) && hasExpectedTint && !hasBraveOrange,
                 $"A Brave window group must use the exact-identity integrated artwork; identity={item.Group.Key.Application}; " +
                 $"windowProcess={braveTrackedWindow.ProcessName}; hasMatch={IconRenderer.HasIdentifiedApplicationIcon(item.Group.Key.Application, item.Group.Windows)}; " +
                 $"builtIn={item.Group.Icon.BuiltIn}; profile={item.Group.Icon.ProfileIcon}; theme={item.Group.Icon.ThemeIcon}; " +
                 $"equal={resolvedIcon != null && Pixels(groupIcon) == Pixels(resolvedIcon)}; " +
                 $"expectedTint={hasExpectedTint}; orange={hasBraveOrange}; catalog={VisualCatalog.Current != null}");
+            }
+            else
+                Check(resolvedIcon == null && Pixels(groupIcon) == Pixels(nativeIcon),
+                    "PublicFallback preserves the native icon when Brave artwork is not embedded");
             if (captureDirectory != null)
             {
                 Directory.CreateDirectory(captureDirectory);
                 using var preview = new Form { FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
                     ClientSize = new Size(StudioStyle.CompactButtonWidth, StudioStyle.CompactButtonWidth),
-                    BackColor = StudioStyle.From(ThemeCatalog.Default).Surface, StartPosition = FormStartPosition.Manual };
+                    BackColor = StudioStyle.From(groupTheme).Surface, StartPosition = FormStartPosition.Manual };
                 var tile = new BarButton { Size = preview.ClientSize, AccessibleName = "Brave", Image = new Bitmap(groupIcon),
                     TextImageRelation = TextImageRelation.Overlay, ImageAlign = ContentAlignment.MiddleCenter };
-                StudioStyle.From(ThemeCatalog.Default).Apply(tile, preview.BackColor, Padding.Empty);
+                StudioStyle.From(groupTheme).Apply(tile, preview.BackColor, Padding.Empty);
                 preview.Controls.Add(tile);
                 preview.Show();
                 Application.DoEvents();
                 using var controlCapture = Capture(tile);
-                controlCapture.Save(Path.Combine(captureDirectory, "brave-grupo-control.png"),
+                controlCapture.Save(Path.Combine(captureDirectory, $"brave-{groupIdentity.Kind}-{groupTheme.Id}-control.png"),
                     System.Drawing.Imaging.ImageFormat.Png);
                 preview.Close();
             }
+        }
+        static void CheckArtworkTint(Bitmap artwork, Color ink, string context)
+        {
+            var visible = Enumerable.Range(0, artwork.Width * artwork.Height)
+                .Select(i => artwork.GetPixel(i % artwork.Width, i / artwork.Width)).Where(pixel => pixel.A >= 192).ToArray();
+            var worst = visible.OrderByDescending(pixel => Math.Abs(pixel.R - ink.R) +
+                Math.Abs(pixel.G - ink.G) + Math.Abs(pixel.B - ink.B)).FirstOrDefault();
+            Check(visible.Length > 0 && visible.All(pixel =>
+                Math.Abs(pixel.R - ink.R) + Math.Abs(pixel.G - ink.G) + Math.Abs(pixel.B - ink.B) < 24),
+                $"Catalog artwork must use a single theme ink: {context}; expected={ink}; " +
+                $"visible={visible.Length}; worst={worst}");
         }
         var volumeStates = new[] { (20, (bool?)false, true), (50, (bool?)false, true), (85, (bool?)false, true),
                 (52, (bool?)true, true), ((int?)null, (bool?)null, true), (0, (bool?)false, true),
@@ -208,6 +258,7 @@ internal static partial class DockSmoke
                 {
                     int size = KeyboardIndicator.Scale(theme.Layout.IconSize, dpi);
                     using var tile = catalog.Render(key, size, style.Artwork) ?? throw new Exception($"Missing embedded {key}");
+                    CheckArtworkTint(tile, style.Artwork, $"{key}, {theme.Id}, {dpi} DPI");
                     Rectangle bounds = Rectangle.Empty;
                     int solid = 0;
                     for (int y = 0; y < size; y++)

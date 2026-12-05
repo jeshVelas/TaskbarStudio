@@ -14,6 +14,7 @@ internal sealed class DocumentSearchForm : Form
     internal DocumentSearchForm(DocumentSearch search)
     {
         this.search = search;
+        PanelPresentation.Initialize(this);
         Text = "Buscar en Windows";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = ShowInTaskbar = false;
@@ -21,7 +22,7 @@ internal sealed class DocumentSearchForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12),
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(PanelPresentation.ContentInset),
             ColumnCount = 1, GrowStyle = TableLayoutPanelGrowStyle.AddRows };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
         layout.Controls.Add(new Label { Text = "Texto que buscar en Windows Search", AutoSize = true });
@@ -42,15 +43,12 @@ internal sealed class DocumentSearchForm : Form
 
     internal void SetColors(Color background, Color surface, Color ink)
     {
-        BackColor = background;
-        ForeColor = ink;
-        query.BackColor = surface;
-        query.ForeColor = ink;
+        var presentation = PanelPresentation.FromColors(background, surface, ink);
+        presentation.ApplySurface(this);
+        presentation.ApplyInput(query);
         foreach (var button in new[] { submit, cancel })
         {
-            button.UseVisualStyleBackColor = SystemInformation.HighContrast;
-            button.BackColor = surface;
-            button.ForeColor = ink;
+            presentation.ApplyButton(button);
         }
     }
 

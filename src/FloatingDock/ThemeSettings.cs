@@ -15,6 +15,7 @@ internal sealed class ThemeSettings : Form
     private readonly Button remove = new() { Text = "&Eliminar…", AutoSize = true };
     private readonly ProfileDraft draft;
     private readonly IconRenderer iconRenderer;
+    private PanelPresentation presentation;
     private readonly ComboBox iconApp = new() { DropDownStyle = ComboBoxStyle.DropDownList,
         Width = 116, AccessibleName = "Aplicación del icono" };
     private readonly PictureBox preview = new() { Size = new Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom,
@@ -27,21 +28,30 @@ internal sealed class ThemeSettings : Form
     {
         this.draft = draft;
         iconRenderer = new IconRenderer(resources);
-        Text = "Configuración del dock";
+        presentation = new(StudioStyle.From(available.FirstOrDefault(t => t.Id == draft.Selected.ThemeId) ?? ThemeCatalog.Default));
+        Text = AccessibleName = "Configuración del dock";
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        PanelPresentation.Initialize(this);
+        presentation.ApplySurface(this);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = MaximizeBox = ShowInTaskbar = false;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        var content = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(12), Dock = DockStyle.Fill };
-        content.Controls.Add(new Label { Text = "&Perfil", AutoSize = true });
-        content.Controls.Add(profiles);
-        var manage = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        ClientSize = new Size(480, 650);
+        var content = new FlowLayoutPanel { Name = "settings-content", AutoScroll = true, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Padding = new Padding(PanelPresentation.ContentInset), Dock = DockStyle.Fill };
+        content.Controls.Add(presentation.Heading("Configuración del dock", DockArtwork.Settings));
+        content.Controls.Add(presentation.Header("Perfiles"));
+        content.Controls.Add(PanelPresentation.InputRow(profiles));
         var create = new Button { Text = "&Crear…", AutoSize = true };
         var rename = new Button { Text = "&Renombrar…", AutoSize = true };
-        manage.Controls.AddRange([create, rename, remove]);
+        var manage = presentation.Actions(create, rename, remove);
+        manage.MaximumSize = new Size(430, 0);
         content.Controls.Add(manage);
+        var profileDivider = presentation.Separator();
+        profileDivider.Width = 430;
+        content.Controls.Add(profileDivider);
+        content.Controls.Add(presentation.Header("Apariencia"));
         content.Controls.Add(new Label { Text = "&Tema", AutoSize = true });
         var repeatedNames = available.GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -52,14 +62,17 @@ internal sealed class ThemeSettings : Form
                 e.Value = $"{item.Name} ({item.Id})";
         };
         choices.Items.AddRange(available.ToArray());
-        content.Controls.Add(choices);
+        content.Controls.Add(PanelPresentation.InputRow(choices));
+        compactTilesInfo.MaximumSize = new Size(430, 0);
+        compactTilesInfo.UseMnemonic = false;
         content.Controls.Add(compactTilesInfo);
-        var tray = new CheckBox { Name = "show-tray-icon", AutoSize = true, Checked = draft.ShowTrayIcon,
+        var tray = new CheckBox { Name = "show-tray-icon", Size = new Size(430, 48), Checked = draft.ShowTrayIcon,
             Text = "Mostrar icono de Taskbar Studio en la &bandeja del sistema",
             AccessibleDescription = "Preferencia para todos los perfiles. Permite mostrar, ocultar y cerrar el dock desde la bandeja." };
         content.Controls.Add(tray);
         var shortcuts = new GroupBox { Text = "Accesos directos", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-        var checks = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        var checks = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true,
+            MaximumSize = new Size(430, 0) };
         checks.Controls.AddRange([notepad, calculator, explorer]);
         shortcuts.Controls.Add(checks);
         content.Controls.Add(shortcuts);
@@ -67,11 +80,12 @@ internal sealed class ThemeSettings : Form
             check.CheckedChanged += (_, _) => UpdateShortcutChoices();
 
         var iconGroup = new GroupBox { Text = "Icono de la aplicación", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-        var iconRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        var iconRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true,
+            MaximumSize = new Size(430, 0) };
         var chooseIcon = new Button { Text = "&Seleccionar…", AutoSize = true, AccessibleName = "Seleccionar icono" };
         iconApp.Items.AddRange(["Bloc de notas", "Calculadora", "Explorador"]);
         iconApp.SelectedIndex = 0;
-        iconRow.Controls.AddRange([iconApp, preview, chooseIcon, restoreIcon]);
+        iconRow.Controls.AddRange([PanelPresentation.InputRow(iconApp), preview, chooseIcon, restoreIcon]);
         iconGroup.Controls.Add(iconRow);
         content.Controls.Add(iconGroup);
         iconApp.SelectedIndexChanged += (_, _) => UpdatePreview();
@@ -100,7 +114,6 @@ internal sealed class ThemeSettings : Form
             draft.DeleteSelected();
             RefreshProfiles();
         };
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var apply = new Button { Text = "Aplicar", AutoSize = true };
         apply.Click += (_, _) =>
         {
@@ -117,17 +130,27 @@ internal sealed class ThemeSettings : Form
             }
         };
         var cancel = new Button { Text = "Cancelar", AutoSize = true, DialogResult = DialogResult.Cancel };
-        actions.Controls.AddRange([apply, cancel]);
+        var actions = presentation.Actions(apply, cancel);
+        var actionDivider = presentation.Separator();
+        actionDivider.Width = 430;
+        content.Controls.Add(actionDivider);
         content.Controls.Add(actions);
         Controls.Add(content);
+        UpdatePreview();
         AcceptButton = apply;
         CancelButton = cancel;
         Shown += async (_, _) =>
         {
+            MaximumSize = Screen.FromControl(this).WorkingArea.Size;
             profiles.Focus();
             if (VisualCatalog.Current != null) { UpdatePreview(); return; }
             await VisualCatalog.Loading;
             if (!Disposing && !IsDisposed) UpdatePreview();
+        };
+        DpiChanged += (_, _) =>
+        {
+            MaximumSize = Screen.FromControl(this).WorkingArea.Size;
+            UpdatePreview();
         };
     }
 
@@ -172,6 +195,9 @@ internal sealed class ThemeSettings : Form
     private void UpdatePreview()
     {
         if (choices.SelectedItem is not Theme selectedTheme) return;
+        presentation = new(StudioStyle.From(selectedTheme));
+        presentation.ApplySurface(this);
+        presentation.ApplyContents(this);
         var previous = preview.Image;
         preview.BackColor = StudioStyle.From(selectedTheme).Surface;
         preview.Image = iconRenderer.Render(SelectedApp, draft.Selected, selectedTheme, LogicalToDeviceUnits(40), draft);
@@ -201,12 +227,14 @@ internal sealed class ThemeSettings : Form
     {
         using var prompt = new Form { Text = createNew ? "Crear perfil" : "Renombrar perfil",
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FormBorderStyle = FormBorderStyle.FixedDialog,
+            AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
             MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent };
+        presentation.ApplySurface(prompt);
+        PanelPresentation.Initialize(prompt);
         var body = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(12) };
+            WrapContents = false, Padding = new Padding(PanelPresentation.ContentInset) };
         var input = new TextBox { AccessibleName = "Nombre del perfil", Width = 240, MaxLength = 64,
             Text = createNew ? "" : draft.Selected.Name };
-        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         var ok = new Button { Text = "Aceptar", AutoSize = true };
         var cancel = new Button { Text = "Cancelar", AutoSize = true, DialogResult = DialogResult.Cancel };
         ok.Click += (_, _) =>
@@ -220,9 +248,10 @@ internal sealed class ThemeSettings : Form
             }
             catch (InvalidDataException ex) { MessageBox.Show(prompt, ex.Message, prompt.Text); input.Focus(); }
         };
-        buttons.Controls.AddRange([ok, cancel]);
-        body.Controls.AddRange([new Label { Text = "&Nombre", AutoSize = true }, input, buttons]);
+        var buttons = presentation.Actions(ok, cancel);
+        body.Controls.AddRange([presentation.Header(prompt.Text), new Label { Text = "&Nombre", AutoSize = true }, input, buttons]);
         prompt.Controls.Add(body);
+        presentation.ApplyContents(prompt);
         prompt.AcceptButton = ok;
         prompt.CancelButton = cancel;
         prompt.Shown += (_, _) => { input.Focus(); input.SelectAll(); };

@@ -4,11 +4,12 @@ internal sealed class ConnectionsPanel : Form
 {
     private readonly Control anchor;
     private readonly bool vertical;
-    private readonly Label ethernet = Line("Ethernet");
+    private readonly PanelPresentation presentation;
+    private readonly Label ethernet;
     private readonly ComboBox adapters = new() { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Adaptador Wi-Fi" };
-    private readonly Label link = Line("Estado Wi-Fi");
+    private readonly Label link;
     private readonly ListBox networks = new() { AccessibleName = "Redes disponibles", IntegralHeight = false, FormattingEnabled = true };
-    private readonly Label feedback = Line("Estado de la operación");
+    private readonly Label feedback;
     private readonly Button connect = new() { Text = "Conectar", Enabled = false };
     private readonly Button refresh = new() { Text = "Actualizar", Enabled = false };
     private readonly Button privacy = new() { Text = "Privacidad de ubicación", Visible = false };
@@ -34,39 +35,52 @@ internal sealed class ConnectionsPanel : Form
         FormBorderStyle = FormBorderStyle.FixedToolWindow;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = MinimizeBox = MaximizeBox = false;
-        BackColor = anchor.FindForm()!.BackColor;
-        ForeColor = anchor.ForeColor;
-        ClientSize = new Size(415, 362);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 7, AutoScroll = true };
+        presentation = PanelPresentation.FromColors(anchor.FindForm()!.BackColor, anchor.BackColor, anchor.ForeColor);
+        presentation.ApplySurface(this);
+        PanelPresentation.Initialize(this);
+        ethernet = presentation.Information("Ethernet", 395);
+        link = presentation.Information("Estado Wi-Fi", 395);
+        feedback = presentation.Information("Estado de la operación", 395);
+        ClientSize = new Size(415, 450);
+        var layout = presentation.Body(10);
+        layout.RowStyles[5] = new RowStyle(SizeType.Absolute, 128);
         layout.ColumnStyles.Add(new(SizeType.Percent, 100));
-        for (int i = 0; i < layout.RowCount; i++) layout.RowStyles.Add(i == 3 ? new(SizeType.Percent, 100) : new(SizeType.AutoSize));
         Controls.Add(layout);
-        Add(ethernet, 0);
-        Add(adapters, 1);
-        Add(link, 2);
-        Add(networks, 3);
-        Add(feedback, 4);
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, TabIndex = 4 };
-        var pages = new FlowLayoutPanel { AutoSize = true, WrapContents = true, TabIndex = 5 };
-        actions.Controls.AddRange([connect, refresh]);
-        pages.Controls.AddRange([privacy, advanced]);
-        Add(actions, 5);
-        Add(pages, 6);
-        foreach (var control in new Control[] { adapters, networks, connect, refresh, privacy, advanced })
+        Add(presentation.Heading("Conexiones", DockArtwork.Wifi), 0);
+        Add(presentation.Separator(), 1);
+        Add(ethernet, 2);
+        Add(adapters, 3);
+        Add(link, 4);
+        networks.MinimumSize = new Size(0, 96);
+        Add(networks, 5);
+        Add(feedback, 6);
+        Add(presentation.Separator(), 7);
+        Add(presentation.Actions(connect, refresh), 8);
+        Add(presentation.Actions(privacy, advanced), 9);
+        foreach (var control in new Control[] { adapters, networks })
         {
-            control.BackColor = anchor.BackColor;
-            control.ForeColor = anchor.ForeColor;
-            if (control is Button button)
-            {
-                button.AutoSize = true;
-                button.UseVisualStyleBackColor = false;
-                KeyboardIndicator.Apply(button);
-            }
+            presentation.ApplyInput(control);
+            control.Margin = new Padding(4, 4, 4, PanelPresentation.RowGap);
         }
         adapters.DrawMode = networks.DrawMode = DrawMode.OwnerDrawFixed;
-        void SizeRows() => adapters.ItemHeight = networks.ItemHeight = Font.Height + LogicalToDeviceUnits(10);
+        void ReserveAdapterRow()
+        {
+            var row = layout.RowStyles[3];
+            if (row.SizeType != SizeType.Absolute) row.SizeType = SizeType.Absolute;
+            float height = adapters.Height + adapters.Margin.Vertical;
+            if (row.Height != height) row.Height = height;
+        }
+        void SizeRows()
+        {
+            adapters.ItemHeight = networks.ItemHeight = Font.Height + LogicalToDeviceUnits(10);
+            // Owner-drawn ComboBox height is enforced by Windows and can exceed
+            // its cached preferred height. Reserve its actual native height.
+            ReserveAdapterRow();
+        }
+        adapters.SizeChanged += (_, _) => ReserveAdapterRow();
         SizeRows();
         DpiChanged += (_, _) => SizeRows();
+        adapters.FontChanged += (_, _) => SizeRows();
         adapters.DrawItem += (_, e) =>
         {
             if (e.Index >= 0) KeyboardIndicator.Row(e, adapters.Items[e.Index]!.ToString()!, adapters,
@@ -132,31 +146,22 @@ internal sealed class ConnectionsPanel : Form
     {
         using var dialog = new Form { Text = "Cambiar de red", FormBorderStyle = FormBorderStyle.FixedDialog,
             StartPosition = FormStartPosition.CenterParent, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = BackColor, ForeColor = ForeColor, ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false };
+            AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
+            ShowInTaskbar = false, MinimizeBox = false, MaximizeBox = false };
+        presentation.ApplySurface(dialog);
+        PanelPresentation.Initialize(dialog);
         var body = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false,
-            AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(LogicalToDeviceUnits(10)) };
-        body.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(LogicalToDeviceUnits(320), 0),
-            UseMnemonic = false, Text = $"Cambiar a {ssid} interrumpirá la conexión Wi-Fi actual de este adaptador." });
-        var buttons = new FlowLayoutPanel { AutoSize = true };
+            AutoSize = true, Dock = DockStyle.Fill, Padding = new Padding(PanelPresentation.ContentInset) };
+        body.Controls.Add(presentation.Header("Cambiar de red"));
+        body.Controls.Add(presentation.Message($"Cambiar a {ssid} interrumpirá la conexión Wi-Fi actual de este adaptador.", 320));
         var cancel = new Button { Text = "Cancelar", DialogResult = DialogResult.Cancel };
         var accept = new Button { Text = "Cambiar de red", DialogResult = DialogResult.OK };
-        foreach (var button in new[] { cancel, accept })
-        {
-            button.AutoSize = true;
-            button.BackColor = anchor.BackColor;
-            button.ForeColor = anchor.ForeColor;
-            KeyboardIndicator.Apply(button);
-            buttons.Controls.Add(button);
-        }
-        body.Controls.Add(buttons);
+        body.Controls.Add(presentation.Actions(cancel, accept));
         dialog.Controls.Add(body);
         dialog.CancelButton = cancel;
         dialog.Shown += (_, _) => cancel.Focus();
         return dialog.ShowDialog(this) == DialogResult.OK;
     }
-
-    private static Label Line(string name) => new() { AutoSize = true, AccessibleName = name, UseMnemonic = false,
-        MaximumSize = new Size(390, 0), Padding = new Padding(0, 3, 0, 3) };
 
     internal void Place()
     {
@@ -181,7 +186,11 @@ internal sealed class ConnectionsPanel : Form
     {
         if (IsDisposed || Disposing || Session == null) return;
         rendered = Session.View;
-        if (rendered.PanelVersion != panelVersion) { feedback.Text = "Consultando adaptadores…"; return; }
+        if (rendered.PanelVersion != panelVersion)
+        {
+            PanelPresentation.SetMessage(feedback, "Consultando adaptadores…");
+            return;
+        }
         var keep = (networks.SelectedItem as WifiNetwork)?.Target;
         ethernet.AccessibleDescription = ethernet.Text = $"Ethernet · {rendered.Adapters.Ethernet}";
         rendering = true;
@@ -246,7 +255,9 @@ internal sealed class ConnectionsPanel : Form
         var messages = new List<string?> { rendered.Status, rendered.Wifi.Error, selected?.Error };
         if (selected?.Denied == true) messages.Add("Windows restringe los detalles de Wi-Fi. Revisa el permiso de ubicación y pulsa Actualizar.");
         else if (selected is { Networks.Length: 0, Error: null, Link: WifiLink.Disconnected or WifiLink.Connected }) messages.Add("Sin redes disponibles.");
-        feedback.AccessibleDescription = feedback.Text = string.Join(" ", messages.Where(s => !string.IsNullOrEmpty(s)));
+        PanelPresentation.SetMessage(feedback, string.Join(" ", messages.Where(s => !string.IsNullOrEmpty(s))),
+            error: rendered.Wifi.Error != null || selected?.Error != null || selected?.Denied == true ||
+                (!rendered.Busy && !string.IsNullOrEmpty(rendered.Status)));
         Buttons();
     }
 

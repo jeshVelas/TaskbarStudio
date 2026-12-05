@@ -208,14 +208,14 @@ internal static partial class DockSmoke
             Check(!join.Enabled, "Unsaved network enabled");
             list.SelectedIndex = 0;
             Check(Key(list, Keys.Tab) && join.Focused, "Tab to connect");
-            CheckFocusFrame(join);
+            CheckNativePanelFocus(join);
             wifi.State = new([Disconnected with { Link = WifiLink.Connected, CurrentProfile = "otro", CurrentSsid = "41",
                 Networks = [Unsaved, Saved with { Signal = 92 }] }]);
             wifi.Notify(new(WifiEventKind.Changed));
             WaitForSearch(() => join.Text.StartsWith("Cambiar"));
             Check(list.SelectedIndex == 1 && ((WifiNetwork)list.SelectedItem!).Target == Saved.Target,
                 "Reordered signal update moved the keyboard selection");
-            CheckFocusFrame(join);
+            CheckNativePanelFocus(join);
             int prior = wifi.Writes;
             CheckSwitchDialog(join);
             Check(wifi.Writes == prior, "Cancel submitted a connection");

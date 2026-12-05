@@ -24,12 +24,17 @@ internal static partial class Program
         catch (WindowIntegrationSmoke.DesktopUnavailable ex)
         {
             Console.Error.WriteLine($"BLOCKED {name}: {ex.Message}");
-            Environment.ExitCode = 2;
+            if (Environment.ExitCode == 0) Environment.ExitCode = 2;
         }
         catch (InvalidOperationException ex) when (ex.Message == "Windows taskbar unavailable.")
         {
             Console.Error.WriteLine($"BLOCKED {name}: {ex.Message}");
-            Environment.ExitCode = 2;
+            if (Environment.ExitCode == 0) Environment.ExitCode = 2;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"FAIL {name}: {ex}");
+            Environment.ExitCode = 1;
         }
         finally { temp.Delete(recursive: true); }
     }
@@ -46,6 +51,38 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.SequenceEqual(["--profiles"]))
+        {
+            TestProfiles();
+            TestIcons();
+            return;
+        }
+        if (args is ["--settings-panels"] or ["--settings-panels", _])
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Settings and calendar across themes, scroll and four simulated DPI values",
+                dir => DockSmoke.SettingsPanels(dir, args.Length == 2 ? args[1] : null));
+            Test("Profile creation, rename, cancellation, selection and recovery", DockSmoke.Profiles);
+            Test("Custom icon import, restore, cancellation and independent restart", DockSmoke.Icons);
+            Test("Theme configuration apply, cancel and reopen", DockSmoke.Run);
+            Test("Native profile deletion confirmation and default protection", DockSmoke.ProfileDeletion);
+            return;
+        }
+        if (args is ["--panel-visual"] or ["--panel-visual", _])
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Secondary panel surfaces, messages, separators and disposal across themes/simulated DPI", PanelPresentationSmoke.Render);
+            Test("Repeated panel styling preserves native actions and accessibility", PanelPresentationSmoke.PreserveInput);
+            Test("Audio and Connections layout, messages and native controls across themes/simulated DPI",
+                dir => DockSmoke.SecondaryPanels(dir, args.Length == 2 ? args[1] : null));
+            return;
+        }
         if (args.SequenceEqual(["--catalog-resource-smoke"]))
         {
             var assembly = typeof(FloatingDock.VisualCatalog).Assembly;

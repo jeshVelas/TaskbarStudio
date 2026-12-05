@@ -42,7 +42,7 @@ internal sealed class VisualCatalog
         [DockIcon.Notepad] = "31_notas",
         [DockIcon.Calculator] = "28_calculadora"
     };
-    // Exact executable basenames only; shared browser hosts and generic helpers are excluded.
+    // Exact executable basenames; shared browser hosts and generic helpers are excluded.
     // PublicFallback has no application artwork; LocalFull embeds it only from the pending local packages.
     private static readonly Dictionary<string, string> IdentifiedApplicationFiles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,6 +66,12 @@ internal sealed class VisualCatalog
         ["githubdesktop.exe"] = "22_github",
         ["spotify.exe"] = "24_spotify",
         ["vlc.exe"] = "25_vlc"
+    };
+    // Observed window metadata, never a title match. Keep the AppUserModelId as the
+    // grouping identity and corroborate it against every member's process below.
+    private static readonly Dictionary<string, string> IdentifiedApplicationIds = new(StringComparer.Ordinal)
+    {
+        ["Brave"] = "brave.exe"
     };
     internal static Task<VisualCatalog> Loading { get; } = Task.Run(() =>
         Load(name => typeof(VisualCatalog).Assembly.GetManifestResourceStream($"FloatingDock.Artwork.{name}.png")));
@@ -127,9 +133,14 @@ internal sealed class VisualCatalog
         IEnumerable<WindowTracking.TrackedWindow> windows)
     {
         var members = windows.ToArray();
-        if (identity is not { Kind: WindowTracking.ApplicationIdentityKind.Executable } || members.Length == 0)
-            return null;
-        string executable = Path.GetFileName(identity.Value);
+        if (identity == null || members.Length == 0) return null;
+        string executable;
+        if (identity.Kind == WindowTracking.ApplicationIdentityKind.Executable)
+            executable = Path.GetFileName(identity.Value);
+        else if (identity.Kind == WindowTracking.ApplicationIdentityKind.AppUserModelId &&
+            IdentifiedApplicationIds.TryGetValue(identity.Value, out var mappedExecutable))
+            executable = mappedExecutable;
+        else return null;
         if (!IdentifiedApplicationFiles.TryGetValue(executable, out var resource)) return null;
         string expectedProcess = Path.GetFileNameWithoutExtension(executable);
         return members.All(window => string.Equals(window.ProcessName, expectedProcess,
@@ -150,21 +161,43 @@ internal sealed class VisualCatalog
         HasIdentifiedApplicationArtwork(resourceName) && identifiedApplicationSources.TryGetValue(resourceName, out var pixels)
             ? RenderTinted(pixels, size, ink) : null;
 
-    private static Bitmap RenderTinted(byte[] pixels, int size, Color ink)
+    private static Bitmap RenderTinted(byte[] pixels, int size, Color ink,
+        int sourceWidth = IconResources.Side, Rectangle? target = null)
     {
         const int side = IconResources.Side;
         var result = new Bitmap(size, size);
-        using var graphics = Graphics.FromImage(result);
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using var tint = new ImageAttributes();
-        tint.SetColorMatrix(new ColorMatrix { Matrix00 = 0, Matrix11 = 0, Matrix22 = 0,
-            Matrix40 = ink.R / 255f, Matrix41 = ink.G / 255f, Matrix42 = ink.B / 255f });
         var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
         try
         {
-            using var source = new Bitmap(side, side, side * 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject());
-            graphics.DrawImage(source, new Rectangle(0, 0, size, size), 0, 0, side, side, GraphicsUnit.Pixel, tint);
+            using (var graphics = Graphics.FromImage(result))
+            using (var source = new Bitmap(side, side, side * 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject()))
+            {
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.DrawImage(source, target ?? new Rectangle(0, 0, size, size),
+                    0, 0, sourceWidth, side, GraphicsUnit.Pixel);
+            }
+            // Tint after resampling: bicubic overshoot applied to a color matrix
+            // can brighten the requested ink. Preserve the resampled alpha mask.
+            var data = result.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.ReadWrite,
+                PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[size * 4];
+                for (int y = 0; y < size; y++)
+                {
+                    nint address = data.Scan0 + y * data.Stride;
+                    Marshal.Copy(address, row, 0, row.Length);
+                    for (int x = 0; x < row.Length; x += 4)
+                    {
+                        row[x] = ink.B;
+                        row[x + 1] = ink.G;
+                        row[x + 2] = ink.R;
+                    }
+                    Marshal.Copy(row, 0, address, row.Length);
+                }
+            }
+            finally { result.UnlockBits(data); }
         }
         catch
         {
@@ -188,26 +221,13 @@ internal sealed class VisualCatalog
     {
         if (!sources.TryGetValue(key, out var pixels)) return null;
         const int side = IconResources.Side;
-        var result = new Bitmap(size, size);
+        bool coneOnly = key == DockArtwork.Volume && muted != false;
+        // The source has a gap between the cone and waves at x=15/24.
+        int width = coneOnly ? side * 15 / 24 : side;
+        int offset = coneOnly && muted == null ? size / 7 : 0;
+        var target = new Rectangle(offset, 0, (int)Math.Round(size * width / (double)side), size);
+        var result = RenderTinted(pixels, size, ink, width, target);
         using var g = Graphics.FromImage(result);
-        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using var tint = new ImageAttributes();
-        tint.SetColorMatrix(new ColorMatrix { Matrix00 = 0, Matrix11 = 0, Matrix22 = 0,
-            Matrix40 = ink.R / 255f, Matrix41 = ink.G / 255f, Matrix42 = ink.B / 255f });
-        // Read the immutable managed image directly; no decoding or full-size copy on theme changes.
-        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try
-        {
-            using var source = new Bitmap(side, side, side * 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject());
-            bool coneOnly = key == DockArtwork.Volume && muted != false;
-            // The source has a gap between the cone and waves at x=15/24.
-            int width = coneOnly ? side * 15 / 24 : side;
-            int offset = coneOnly && muted == null ? size / 7 : 0;
-            var target = new Rectangle(offset, 0, (int)Math.Round(size * width / (double)side), size);
-            g.DrawImage(source, target, 0, 0, width, side, GraphicsUnit.Pixel, tint);
-        }
-        finally { handle.Free(); }
         if (key == DockArtwork.Volume && muted == true)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -233,21 +253,9 @@ internal sealed class VisualCatalog
         bool coneOnly = !usesFrame && (!hasDevice || silent || percent == 0 || unknown);
         int sourceWidth = coneOnly ? side * 15 / 24 : side;
         int targetWidth = coneOnly ? Math.Max(1, (int)Math.Round(size * .82)) : size;
-        var result = new Bitmap(size, size);
+        var target = new Rectangle(0, 0, targetWidth, size);
+        var result = RenderTinted(pixels, size, ink, sourceWidth, target);
         using var graphics = Graphics.FromImage(result);
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using var tint = new ImageAttributes();
-        tint.SetColorMatrix(new ColorMatrix { Matrix00 = 0, Matrix11 = 0, Matrix22 = 0,
-            Matrix40 = ink.R / 255f, Matrix41 = ink.G / 255f, Matrix42 = ink.B / 255f });
-        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try
-        {
-            using var source = new Bitmap(side, side, side * 4, PixelFormat.Format32bppArgb, handle.AddrOfPinnedObject());
-            var target = new Rectangle(0, 0, targetWidth, size);
-            graphics.DrawImage(source, target, 0, 0, sourceWidth, side, GraphicsUnit.Pixel, tint);
-        }
-        finally { handle.Free(); }
 
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.ScaleTransform(size / 24f, size / 24f);

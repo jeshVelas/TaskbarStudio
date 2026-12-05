@@ -80,9 +80,26 @@ internal static partial class DockSmoke
             session.Request("a", muted: muted);
             UntilAudio(() => session.State.Muted == muted, "Mute state");
         }
-        fake.FailWrite = true;
-        session.Request("a", percent: 29);
-        UntilAudio(() => session.State.Error != null && session.State.Percent == 61, "Rejected write showed requested value");
+        using var rejection = new ManualResetEventSlim();
+        AudioState? rejectedState = null;
+        void ObserveRejection()
+        {
+            var snapshot = session.State;
+            if (snapshot.Error == null) return;
+            Volatile.Write(ref rejectedState, snapshot);
+            rejection.Set();
+        }
+        // A queued endpoint callback may clear a transient error before polling sees
+        // it. Observe the actual publication instead of depending on thread timing.
+        session.Changed += ObserveRejection;
+        try
+        {
+            fake.FailWrite = true;
+            session.Request("a", percent: 29);
+            Check(rejection.Wait(4000) && Volatile.Read(ref rejectedState)?.Percent == 61,
+                "Rejected write showed requested value");
+        }
+        finally { session.Changed -= ObserveRejection; }
         fake.Current = new("b", "Salida B", 9, null, "Sin silencio");
         fake.Notify();
         UntilAudio(() => session.State == fake.Current, "Changed default or partial capabilities");
@@ -163,6 +180,7 @@ internal static partial class DockSmoke
                     .Select(i => bitmap.GetPixel(i % bitmap.Width, i / bitmap.Width).ToArgb()).ToArray();
             }
             var sounding = Artwork();
+            bool volumeFrames = VisualCatalog.Current?.LoadedVolumeFrameCount == 5;
             Check(button.Parent?.Name == "system-zone", "Audio belongs in the system zone");
             Check(calendar.IsDisposed && panel.BackColor == dock.BackColor &&
                 Screen.FromControl(button).WorkingArea.Contains(panel.Bounds) && !panel.Bounds.IntersectsWith(dock.Bounds),
@@ -184,7 +202,9 @@ internal static partial class DockSmoke
             fake.Notify();
             WaitForSearch(() => slider.Value == 82 && dock.DisplayedAudioState == fake.Current);
             var loud = Artwork();
-            Check(!loud.SequenceEqual(sounding), "Changing volume did not update the dock artwork");
+            Check((!loud.SequenceEqual(sounding)) == volumeFrames &&
+                button.AccessibleDescription!.Contains("volumen 82%"),
+                "Volume callback must update the accessible state and use the selected catalog's level artwork");
             fake.Current = AudioState.Unavailable("Sin dispositivo");
             fake.Notify();
             WaitForSearch(() => !slider.Enabled && !mute.Enabled);
@@ -203,7 +223,9 @@ internal static partial class DockSmoke
             fake.Current = fake.Current with { Percent = 12 };
             fake.Notify();
             WaitForSearch(() => dock.DisplayedAudioState == fake.Current);
-            Check(!Artwork().SequenceEqual(known), "Dock stopped tracking audio while the panel was closed");
+            Check((!Artwork().SequenceEqual(known)) == volumeFrames &&
+                button.AccessibleDescription!.Contains("volumen 12%"),
+                "Dock stopped tracking audio while the panel was closed or used incorrect catalog artwork");
         }
         button.PerformClick();
         var last = dock.OwnedForms.OfType<AudioPanel>().Single();
