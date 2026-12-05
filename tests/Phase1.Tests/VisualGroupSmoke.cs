@@ -37,6 +37,11 @@ internal static partial class WindowIntegrationSmoke
         dock.Show();
         WaitFor(() => source.Started.IsSet, "Tracker did not start");
         var tile = Descendants(dock).OfType<BarButton>().Single(b => b.Name == launcher.Id);
+        var restingSurface = tile.BackColor;
+        var divider = Descendants(dock).Single(c => c.Name == "open-windows-divider");
+        Program.Check(!divider.Visible && tile.Text.Length == 0 && tile.AccessibleName == launcher.Label &&
+            tile.WindowVisualState == DockWindowVisualState.Closed,
+            "Empty pinned group should use a compact tile with an accessible name");
         tile.PerformClick();
         Program.Check(launcher.Launches == 1 && tile.OpenWindowCount == 0, "Empty pin did not invoke launcher");
         var first = Candidate(0x721, "Primera", 721, false);
@@ -49,6 +54,28 @@ internal static partial class WindowIntegrationSmoke
         }
         Set(first.Id, first);
         WaitFor(() => tile.OpenWindowCount == 1 && tile.IsActiveWindow, "Single active pinned window");
+        Program.Check(tile.BackColor == restingSurface && tile.OutlineColor == tile.BackColor && tile.IsActiveWindow &&
+            tile.WindowVisualState == DockWindowVisualState.Active,
+            "Active group must use only the active indicator and retain the compact surface");
+        Set(0, first);
+        WaitFor(() => !tile.IsActiveWindow && tile.OpenWindowCount == 1, "Inactive open pin");
+        Program.Check(tile.BackColor == restingSurface && !tile.IsMinimizedWindow && tile.OutlineColor == tile.BackColor &&
+            tile.WindowVisualState == DockWindowVisualState.Open,
+            "Open inactive pin must use only the background-open indicator");
+        Set(0, second);
+        WaitFor(() => tile.IsMinimizedWindow, "Minimized pin");
+        Program.Check(tile.BackColor == restingSurface && !tile.IsActiveWindow && tile.OutlineColor == tile.BackColor &&
+            tile.WindowVisualState == DockWindowVisualState.Minimized,
+            "Minimized pin must use only the subdued minimized indicator");
+        DockSmoke.Edit(dock, true, dialog =>
+            Descendants(dialog).OfType<ComboBox>().Single(c => c.AccessibleName == "Tema activo").SelectedItem =
+                Descendants(dialog).OfType<ComboBox>().Single(c => c.AccessibleName == "Tema activo").Items
+                    .Cast<Personalization.Theme>().Single(theme => theme.Id == "minimal-light"));
+        Program.Check(tile.IsMinimizedWindow && tile.OutlineColor == tile.BackColor &&
+            tile.WindowVisualState == DockWindowVisualState.Minimized,
+            "Minimal Light must retain a subdued minimized state without a permanent outline");
+        Set(first.Id, first);
+        WaitFor(() => tile.IsActiveWindow && !tile.IsMinimizedWindow, "Restored pin");
         tile.PerformClick();
         WaitFor(() => actions.Activated.Count == 1, "Single pin did not activate a window");
         Program.Check(launcher.Launches == 1 && WindowButtons(dock).Length == 0, "Pin duplicated or relaunched");
@@ -56,7 +83,17 @@ internal static partial class WindowIntegrationSmoke
         Set(first.Id, first, second, third);
         WaitFor(() => tile.OpenWindowCount == 3, "Pinned count after opening windows");
         Program.Check(Program.Center(tile.Image!) == Color.Magenta.ToArgb() && tile.Image == icon &&
-            !tile.IsMinimizedWindow && tile.AccessibleDescription!.Contains("1 minimizada"), "Custom icon or mixed state");
+            tile.WindowVisualState == DockWindowVisualState.Active && tile.AccessibleDescription!.Contains("1 minimizada"),
+            "Custom icon or active group with minimized members");
+        Set(0, first, second, third);
+        WaitFor(() => tile.WindowVisualState == DockWindowVisualState.Open, "Mixed group did not resolve to background-open");
+        Program.Check(!tile.IsActiveWindow && !tile.IsMinimizedWindow,
+            "A group with minimized and nonminimized windows must show one open indicator");
+        Set(second.Id, first, second, third);
+        WaitFor(() => tile.WindowVisualState == DockWindowVisualState.Open,
+            "A stale active flag on a minimized member must not mark the whole group active");
+        Set(first.Id, first, second, third);
+        WaitFor(() => tile.WindowVisualState == DockWindowVisualState.Active, "Active group state was not restored");
         var menu = tile.ContextMenuStrip!;
         tile.Focus();
         Program.Check(DockSmoke.Key(tile, Keys.Enter) && menu.Visible, "Enter did not open the selector");
@@ -86,6 +123,18 @@ internal static partial class WindowIntegrationSmoke
         dock.SelectAppBarMode(true);
         Program.Check(tile.OpenWindowCount > 1 && dock.Bounds.Contains(tile.RectangleToScreen(tile.ClientRectangle)),
             "Grouped windows moved outside the vertical dock");
+        Set(first.Id, first);
+        WaitFor(() => tile.OpenWindowCount == 1 && tile.IsActiveWindow, "Single active app did not return in AppBar");
+        tile.PerformClick();
+        WaitFor(() => actions.Minimized.Any(w => w.Instance == tracker.Snapshot.Single(x => x.Id == first.Id).Instance),
+            "Active single window could not be minimized from AppBar");
+        Set(0, first with { IsMinimized = true });
+        WaitFor(() => tile.IsMinimizedWindow, "Minimized app did not appear in AppBar");
+        int activatedBeforeRestore = actions.Activated.Count;
+        tile.PerformClick();
+        WaitFor(() => actions.Activated.Count > activatedBeforeRestore, "Minimized app could not be restored from AppBar");
+        Set(third.Id, first, second, third);
+        WaitFor(() => tile.OpenWindowCount == 3 && tile.IsActiveWindow, "AppBar group fixture was not restored");
         tile.PerformClick();
         Program.Check(dock.IsAppBarRegistered && tile.Text.Length == 0 && menu.Items.Count == 3 &&
             Screen.FromControl(tile).WorkingArea.Contains(menu.Bounds), "AppBar selector or bounds");
@@ -101,9 +150,12 @@ internal static partial class WindowIntegrationSmoke
         void Pin(bool enabled) => DockSmoke.Edit(dock, true, dialog =>
             Descendants(dialog).OfType<CheckBox>().Single(c => c.Text == "Bloc de notas").Checked = enabled);
         Pin(false);
+        Program.Check(divider.Visible && tile.OpenWindowCount == 3, "Unpinning open group lost section divider");
         Program.Check(WindowButtons(dock).Single() == tile && tile.OpenWindowCount == 3 &&
             Program.Center(tile.Image!) == Color.Magenta.ToArgb(), "Unpin lost the open group or its custom icon");
         Pin(true);
+        Program.Check(!divider.Visible && Program.Center(tile.Image!) == Color.Magenta.ToArgb(),
+            "Repinning retained empty section or replaced the custom icon");
         Program.Check(WindowButtons(dock).Length == 0 && tile.Name == launcher.Id && tile.OpenWindowCount == 3,
             "Repinning duplicated or replaced the tile");
         Set(0);

@@ -67,10 +67,13 @@ internal sealed class GroupBarItem(ApplicationGroup group, Action<GroupBarItem> 
     public Bitmap CreateIcon(IconRenderer renderer, Profile profile, Theme theme, int size)
     {
         var icon = Group.Icon;
-        return renderer.RenderOverride(icon.ProfileIcon, icon.ThemeIcon, size) ??
-            (icon.BuiltIn is DockIcon builtin ? IconRenderer.RenderBuiltIn(builtin, theme, size) :
-            WindowIcon != null ? new Bitmap(WindowIcon, size, size) :
-            WindowIconProvider.CreateFallback(size, theme, Group.Count > 0 && Group.MinimizedCount == Group.Count));
+        var preferred = renderer.RenderOverride(icon.ProfileIcon, icon.ThemeIcon, size);
+        if (preferred != null) return preferred;
+        if (icon.BuiltIn is DockIcon builtin) return IconRenderer.RenderBuiltIn(builtin, theme, size);
+        var identified = IconRenderer.RenderIdentifiedApplication(Group.Key.Application, Group.Windows, theme, size);
+        if (identified != null) return identified;
+        return WindowIcon != null ? new Bitmap(WindowIcon, size, size) :
+            WindowIconProvider.CreateFallback(size, theme, Group.Count > 0 && Group.MinimizedCount == Group.Count);
     }
     public void SetWindowIcon(Bitmap? bitmap) { WindowIcon?.Dispose(); WindowIcon = bitmap; }
     public void Dispose() => SetWindowIcon(null);

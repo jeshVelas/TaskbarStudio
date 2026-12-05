@@ -1,4 +1,5 @@
 using Personalization;
+using WindowTracking;
 
 namespace FloatingDock;
 
@@ -20,8 +21,23 @@ internal sealed class IconRenderer(IconResources resources)
     }
 
     internal static Bitmap RenderBuiltIn(DockIcon app, Theme theme, int size) =>
-        (app == DockIcon.Explorer ? VisualCatalog.Current?.Render(DockArtwork.Explorer, size, StudioStyle.From(theme).Artwork) : null)
+        VisualCatalog.Current?.RenderLauncher(app, size, StudioStyle.From(theme).Artwork)
         ?? DockIcons.Render(app, size);
+
+    internal static bool HasIdentifiedApplicationIcon(WindowTracking.ApplicationIdentity? identity,
+        IEnumerable<WindowTracking.TrackedWindow> windows)
+    {
+        string? resource = VisualCatalog.ResolveIdentifiedApplicationResource(identity, windows);
+        return resource != null && VisualCatalog.Current?.HasIdentifiedApplicationArtwork(resource) == true;
+    }
+
+    internal static Bitmap? RenderIdentifiedApplication(WindowTracking.ApplicationIdentity? identity,
+        IEnumerable<WindowTracking.TrackedWindow> windows, Theme theme, int size)
+    {
+        string? resource = VisualCatalog.ResolveIdentifiedApplicationResource(identity, windows);
+        return resource == null ? null :
+            VisualCatalog.Current?.RenderIdentifiedApplication(resource, size, StudioStyle.From(theme).Artwork);
+    }
 
     internal Bitmap? RenderOverride(string? id, string? themeId, int size, ProfileDraft? draft = null)
     {

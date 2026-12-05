@@ -4,7 +4,8 @@ internal sealed class AudioPanel : Form
 {
     private readonly Control anchor;
     private readonly bool vertical;
-    private readonly Func<Action, IAudioEndpoint> connect;
+    private readonly Func<Action, IAudioEndpoint>? connect;
+    private readonly AudioSession? sharedSession;
     private readonly Label device = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft,
         AccessibleName = "Dispositivo de salida", UseMnemonic = false };
     private readonly TrackBar slider = new() { Name = "volume", Dock = DockStyle.Fill, Minimum = 0, Maximum = 100,
@@ -14,6 +15,7 @@ internal sealed class AudioPanel : Form
     private readonly Label status = new() { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Consultando la salida de audio…",
         AccessibleName = "Estado del audio", TextAlign = ContentAlignment.MiddleLeft };
     private AudioSession? session;
+    private bool ownsSession;
     internal AudioSession? Session => session;
     internal event Action<bool?>? MuteDisplayed;
     private string? displayedId;
@@ -21,10 +23,18 @@ internal sealed class AudioPanel : Form
     private int posted;
 
     internal AudioPanel(Control anchor, bool vertical, Color background, Color ink, Color surface, Func<Action, IAudioEndpoint> connect)
+        : this(anchor, vertical, background, ink, surface, connect, null) { }
+
+    internal AudioPanel(Control anchor, bool vertical, Color background, Color ink, Color surface, AudioSession session)
+        : this(anchor, vertical, background, ink, surface, null, session) { }
+
+    private AudioPanel(Control anchor, bool vertical, Color background, Color ink, Color surface,
+        Func<Action, IAudioEndpoint>? connect, AudioSession? sharedSession)
     {
         this.anchor = anchor;
         this.vertical = vertical;
         this.connect = connect;
+        this.sharedSession = sharedSession;
         Text = AccessibleName = "Audio";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -70,7 +80,8 @@ internal sealed class AudioPanel : Form
         Shown += (_, _) =>
         {
             Place();
-            session = new AudioSession(connect);
+            session = sharedSession ?? new AudioSession(connect!);
+            ownsSession = sharedSession == null;
             session.Changed += QueueRender;
             Render();
         };
@@ -130,7 +141,7 @@ internal sealed class AudioPanel : Form
         if (disposing && session != null)
         {
             session.Changed -= QueueRender;
-            session.Dispose();
+            if (ownsSession) session.Dispose();
             session = null;
         }
         base.Dispose(disposing);
@@ -143,30 +154,65 @@ internal sealed partial class DockForm
     private readonly BarButton audioButton = new() { Name = "audio", Text = "🔊", AccessibleName = "Audio",
         AccessibleRole = AccessibleRole.PushButton };
     private AudioPanel? audioPanel;
-    private bool? displayedDockMute;
+    private AudioSession? dockAudioSession;
+    private AudioState? displayedAudioState;
+    private int audioPresentationPosted;
+    internal AudioState? DisplayedAudioState => displayedAudioState;
 
-    private void SetAudioPresentation(bool? muted)
+    private void ObserveAudio()
     {
-        if (displayedDockMute == muted || stopping) return;
-        displayedDockMute = muted;
+        if (dockAudioSession != null || stopping) return;
+        dockAudioSession = new AudioSession(connectAudio);
+        dockAudioSession.Changed += QueueAudioPresentation;
+        RenderDockAudio();
+    }
+
+    private AudioSession GetDockAudioSession()
+    {
+        ObserveAudio();
+        return dockAudioSession ?? throw new InvalidOperationException("Audio session is closing.");
+    }
+
+    private void QueueAudioPresentation()
+    {
+        if (Interlocked.Exchange(ref audioPresentationPosted, 1) != 0) return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                Interlocked.Exchange(ref audioPresentationPosted, 0);
+                RenderDockAudio();
+            });
+        }
+        catch (InvalidOperationException) { Interlocked.Exchange(ref audioPresentationPosted, 0); }
+    }
+
+    private void RenderDockAudio()
+    {
+        if (stopping || IsDisposed || Disposing) return;
+        var state = dockAudioSession?.State;
+        if (Equals(displayedAudioState, state)) return;
+        displayedAudioState = state;
         RefreshAudioArtwork();
     }
 
     private void RefreshAudioArtwork()
     {
-        audioButton.ReplaceImage(VisualCatalog.Current?.Render(DockArtwork.Volume, ArtworkSize(audioButton),
-            styleSheet.Artwork, displayedDockMute));
-        audioButton.Text = audioButton.Image == null ? displayedDockMute switch { true => "🔇", false => "🔊", null => "♩" } : "";
-        string description = displayedDockMute switch
-        {
-            true => "Salida silenciada · Abrir audio",
-            false => "Sonido activado · Abrir audio",
-            null => "Cambiar el volumen y el silencio de la salida predeterminada."
-        };
+        var state = dockAudioSession?.State;
+        displayedAudioState = state;
+        audioButton.ReplaceImage(VisualCatalog.Current?.RenderVolume(ArtworkSize(audioButton),
+            styleSheet.Artwork, state?.Percent, state?.Muted, state?.DeviceId is not null));
+        audioButton.Text = audioButton.Image == null
+            ? state?.Muted switch { true => "\u00D7", false => "\u266A", _ => "?" }
+            : string.Empty;
+        string description = state?.DeviceId is not null
+            ? $"{state.DeviceName}: {state.Muted switch { true => "silenciada", false => "sonido activado", null => "silencio desconocido" }}, " +
+              (state.Percent is int percent ? $"volumen {percent}%" : "volumen desconocido") +
+              (string.IsNullOrWhiteSpace(state.Error) ? string.Empty : $"; {state.Error}")
+            : state?.Error ?? "Estado de la salida de audio desconocido";
         audioButton.SetActionDescription("Abrir audio", description);
         toolTips.SetToolTip(audioButton, description);
     }
-
     private void AddAudio()
     {
         audioButton.SetActionDescription("Abrir audio", "Cambiar el volumen y el silencio de la salida predeterminada.");
@@ -179,9 +225,9 @@ internal sealed partial class DockForm
             systemMenu.Close();
             settingsMenu.Close();
             foreach (var entry in groupEntries.Values) entry.Menu.Close();
-            audioPanel = new AudioPanel(audioButton, appBarRegistered, BackColor, audioButton.ForeColor, audioButton.BackColor, connectAudio);
-            audioPanel.MuteDisplayed += SetAudioPresentation;
-            audioPanel.FormClosed += (_, _) => { audioPanel = null; SetAudioPresentation(null); };
+            audioPanel = new AudioPanel(audioButton, appBarRegistered, BackColor, audioButton.ForeColor, audioButton.BackColor,
+                GetDockAudioSession());
+            audioPanel.FormClosed += (_, _) => audioPanel = null;
             audioPanel.Place();
             audioPanel.Show(this);
         };
@@ -189,6 +235,6 @@ internal sealed partial class DockForm
         audioButton.LocationChanged += (_, _) => audioPanel?.Place();
         settingsMenu.Opening += (_, _) => CloseNetworkAndAudio();
         systemMenu.Opening += (_, _) => CloseNetworkAndAudio();
-        row.Controls.Add(audioButton);
+        systemZone.Controls.Add(audioButton);
     }
 }

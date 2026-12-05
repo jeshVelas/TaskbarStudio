@@ -157,6 +157,10 @@ internal static partial class DockSmoke
         dock.Activate();
         Button DockButton(string id) => Descendants(dock).OfType<Button>().Single(b => b.Name == id);
         var button = DockButton("connections");
+        Application.DoEvents();
+        if (DockSmoke.GetForegroundWindow() != dock.Handle)
+            throw new WindowIntegrationSmoke.DesktopUnavailable(
+                "Connection keyboard surface requires an interactively active dock; foreground activation was not forced.");
         ConnectionsPanel Open()
         {
             button.Focus();
@@ -169,11 +173,14 @@ internal static partial class DockSmoke
         {
             if (switchTheme) Edit(dock, true, dialog => { NameProfile(dialog, "&Crear…", "Redes"); SelectTheme(dialog, "minimal-light"); });
             dock.SelectAppBarMode(vertical);
-            DockButton("audio").Focus();
-            Key(DockButton("audio"), Keys.Tab, dispatch: true);
+            button.Focus();
             CheckFocusFrame(button);
-            Key(button, Keys.Down, dispatch: true);
-            CheckFocusFrame(DockButton("system-settings"));
+            Check(Key(button, Keys.Tab) && DockButton("audio").Focused, "Tab from Wi-Fi to audio");
+            Check(Key(DockButton("audio"), Keys.Shift | Keys.Tab) && button.Focused,
+                "Shift+Tab from audio to Wi-Fi");
+            Check(Key(button, Keys.Tab) && DockButton("audio").Focused &&
+                Key(DockButton("audio"), Keys.Tab) && DockButton("system-settings").Focused,
+                "Tab order through system controls");
             DockButton("audio").PerformClick();
             var audio = dock.OwnedForms.OfType<AudioPanel>().Single();
             var panel = Open();

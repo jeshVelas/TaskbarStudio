@@ -45,32 +45,45 @@ internal static partial class DockSmoke
         using (var dock = CreateIsolatedDock(false, catalog, profiles))
         {
             dock.Show();
-            var buttons = Descendants(dock).OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
-            Program.Check(buttons.Select(b => b.AccessibleName)
-                .SequenceEqual(["Bloc de notas", "Calculadora", "Explorador", "Audio", "Conexiones", "Configuración de Windows",
-                    "Reloj y calendario", "Buscar en Documentos", "Cerrar"]), "Dock buttons");
-            Program.Check(dock.CancelButton == buttons[^1], "Escape");
+            var buttons = Descendants(dock).OfType<Button>().ToArray();
+            var names = buttons.Select(b => b.AccessibleName).ToHashSet(StringComparer.Ordinal);
+            Program.Check(names.SetEquals(["Bloc de notas", "Calculadora", "Explorador", "Audio", "Conexiones", "Configuración de Windows",
+                    "Reloj y calendario", "Buscar en Windows"]), "Dock buttons");
+            var searchZone = Descendants(dock).Single(c => c.Name == "search-zone");
+            var appZone = Descendants(dock).Single(c => c.Name == "application-zone");
+            var systemZone = Descendants(dock).Single(c => c.Name == "system-zone");
+            Program.Check(searchZone.Controls.Contains(buttons.Single(b => b.Name == "document-search")) &&
+                appZone.Controls.Contains(buttons.Single(b => b.Name == "notepad")) &&
+                systemZone.Controls.Contains(buttons.Single(b => b.Name == "audio")) &&
+                systemZone.Controls.Contains(buttons.Single(b => b.Name == "connections")), "Three dock zones");
+            Program.Check(!systemZone.Controls.OfType<Button>().Any(b => b.AccessibleName == "Cerrar"),
+                "Close action must not occupy the system zone");
+            Program.Check(dock.CancelButton is null && dock.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>()
+                .Any(i => i.Text == "Cerrar"), "Close command must remain available from dock options");
             var previousIcon = buttons[0].Image!.Width;
             var previousWidth = buttons[0].MinimumSize.Width;
-            var previousGap = buttons[0].Margin.Horizontal;
             var previousColor = buttons[0].BackColor;
             Select(dock, "minimal-light", accept: false);
             Program.Check(!Directory.EnumerateFileSystemEntries(dir).Any() && buttons[0].Image!.Width == previousIcon, "Cancel wrote or applied theme");
             Select(dock, "minimal-light", accept: true);
             Program.Check(profiles.Load().ThemeId == "minimal-light", "Save selection");
-            Program.Check(buttons[0].MinimumSize.Width < previousWidth && buttons[0].Margin.Horizontal < previousGap &&
-                buttons[0].Image!.Width < previousIcon, "Live dimensions");
+            int expectedIcon = dock.LogicalToDeviceUnits(Math.Min(
+                catalog.Load("minimal-light").Layout.IconSize, StudioStyle.CompactIconSize));
+            Program.Check(buttons[0].MinimumSize.Width == previousWidth && buttons[0].Image!.Width == expectedIcon,
+                "Compact tile width and theme-compatible capped icon size");
             Program.Check(SystemInformation.HighContrast || buttons[0].BackColor != previousColor, "Live colors");
-            buttons[^1].PerformClick();
+            dock.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Cerrar").PerformClick();
             Program.Check(!dock.Visible, "Close");
         }
         using var reopened = CreateIsolatedDock(false, catalog, new ProfileStore(dir));
         reopened.Show();
         var first = Descendants(reopened).OfType<Button>().First();
-        Program.Check(first.Image!.Width == reopened.LogicalToDeviceUnits(catalog.Load("minimal-light").Layout.IconSize), "Restored on startup");
+        Program.Check(first.Image!.Width == reopened.LogicalToDeviceUnits(Math.Min(
+            catalog.Load("minimal-light").Layout.IconSize, StudioStyle.CompactIconSize)), "Restored on startup");
         Select(reopened, ThemeCatalog.DefaultId, accept: true);
         Program.Check(profiles.Load() == Profile.Default(), "Restore default");
-        reopened.Close();
+        Program.Check(Key(first, Keys.Escape) && !reopened.Visible,
+            "Escape must close the dock without a permanent close button");
     }
 
     private static void Select(DockForm dock, string id, bool accept)
@@ -132,7 +145,7 @@ internal static partial class DockSmoke
         CheckCalculatorOnly(reopened);
         Program.Check(store.LoadActive().Name == "Trabajo", "Cancel switched active profile");
         Edit(reopened, true, SwitchToDefault);
-        Program.Check(Descendants(reopened).OfType<Button>().Count(b => b.Visible) == 9 && store.LoadActive() == Profile.Default(),
+        Program.Check(Descendants(reopened).OfType<Button>().Count(b => b.Visible) == 8 && store.LoadActive() == Profile.Default(),
             "Switch did not restore default launchers");
         reopened.Close();
     }
@@ -142,8 +155,8 @@ internal static partial class DockSmoke
         Program.Check(dock.ApplicationGroups.Groups.Single(g => g.IsPinned).Launcher!.Id == "calculator",
             "Grouping did not follow the applied profile");
         var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
-        Program.Check(visible.Length == 7 && visible.Any(b => b.Name == "connections") && visible.Any(b => b.Name == "audio") && visible.Any(b => b.Name == "system-settings") && visible.Any(b => b.Name == "local-clock") &&
-            visible.Any(b => b.Text == "Cerrar") && visible.Any(b => b.Name == "document-search") &&
+        Program.Check(visible.Length == 6 && visible.Any(b => b.Name == "connections") && visible.Any(b => b.Name == "audio") && visible.Any(b => b.Name == "system-settings") && visible.Any(b => b.Name == "local-clock") &&
+            visible.Any(b => b.AccessibleName == "Buscar en Windows" && b.Name == "document-search") &&
             visible.Any(b => b.Text == "" && b.AccessibleName == "Calculadora" && b.Image != null),
             $"Wrong launchers, captions or accessible names: count={visible.Length}; " +
             string.Join(" | ", visible.Select(button => $"text='{button.Text}', name='{button.AccessibleName}', image={button.Image is not null}")));

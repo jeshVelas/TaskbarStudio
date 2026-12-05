@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Drawing.Imaging;
+using ApplicationGrouping;
 using FloatingDock;
 using Personalization;
 
@@ -39,6 +40,26 @@ internal static partial class Program
 
     private static void TestIcons()
     {
+        Test("Default launchers and pinned application groups share integrated package artwork", dir =>
+        {
+            var profile = Profile.Default();
+            var theme = ThemeCatalog.Default;
+            var store = new ProfileStore(dir);
+            var renderer = new IconRenderer(store.Icons);
+            using var groups = new ApplicationGroups(LauncherItem.BuiltIns.OfType<IGroupLauncher>());
+            groups.SetProfile(profile, theme);
+            string Digest(Bitmap image) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Enumerable.Range(0, image.Width * image.Height).SelectMany(i => BitConverter.GetBytes(
+                    image.GetPixel(i % image.Width, i / image.Width).ToArgb())).ToArray()));
+            foreach (var launcher in LauncherItem.BuiltIns.OfType<LauncherItem>())
+            {
+                var group = groups.Groups.Single(candidate => candidate.Launcher?.Id == launcher.Id);
+                var item = new GroupBarItem(group, _ => { });
+                using var pinned = launcher.CreateIcon(renderer, profile, theme, 32);
+                using var opened = item.CreateIcon(renderer, profile, theme, 32);
+                Check(Digest(pinned) == Digest(opened), $"Pinned/opened icon diverged for {launcher.Id}");
+            }
+        });
         Test("Import real PNG, multi-frame ICO with PNG and traditional ICO with DIB", dir =>
         {
             var png = SamplePng(Color.Red);

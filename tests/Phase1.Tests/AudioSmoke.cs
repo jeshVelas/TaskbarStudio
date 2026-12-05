@@ -163,6 +163,7 @@ internal static partial class DockSmoke
                     .Select(i => bitmap.GetPixel(i % bitmap.Width, i / bitmap.Width).ToArgb()).ToArray();
             }
             var sounding = Artwork();
+            Check(button.Parent?.Name == "system-zone", "Audio belongs in the system zone");
             Check(calendar.IsDisposed && panel.BackColor == dock.BackColor &&
                 Screen.FromControl(button).WorkingArea.Contains(panel.Bounds) && !panel.Bounds.IntersectsWith(dock.Bounds),
                 $"Popup layout: vertical={vertical}, calendarClosed={calendar.IsDisposed}, dock={dock.Bounds}, panel={panel.Bounds}");
@@ -179,6 +180,11 @@ internal static partial class DockSmoke
             fake.Current = fake.Current with { Muted = false, Percent = 35 };
             fake.Notify();
             WaitForSearch(() => slider.Value == 35 && mute.Text == "Silenciar");
+            fake.Current = fake.Current with { Percent = 82 };
+            fake.Notify();
+            WaitForSearch(() => slider.Value == 82 && dock.DisplayedAudioState == fake.Current);
+            var loud = Artwork();
+            Check(!loud.SequenceEqual(sounding), "Changing volume did not update the dock artwork");
             fake.Current = AudioState.Unavailable("Sin dispositivo");
             fake.Notify();
             WaitForSearch(() => !slider.Enabled && !mute.Enabled);
@@ -188,9 +194,16 @@ internal static partial class DockSmoke
             fake.Current = new("b", "Salida B", 52, false);
             fake.Notify();
             WaitForSearch(() => slider.Enabled && mute.Enabled && slider.Value == 52);
+            WaitForSearch(() => dock.DisplayedAudioState == fake.Current);
+            var known = Artwork();
             var session = panel.Session!;
-            Check(Key(mute, Keys.Escape) && panel.IsDisposed && button.Focused && session.Completion.Wait(4000), "Escape, focus or cleanup");
-            Check(Artwork().SequenceEqual(unknown), "Closed panel retained a stale mute state");
+            Check(Key(mute, Keys.Escape) && panel.IsDisposed && button.Focused, "Escape or focus restoration");
+            Check(Artwork().SequenceEqual(known) && dock.DisplayedAudioState == fake.Current,
+                "Closing the panel lost or staled the dock's shared audio state");
+            fake.Current = fake.Current with { Percent = 12 };
+            fake.Notify();
+            WaitForSearch(() => dock.DisplayedAudioState == fake.Current);
+            Check(!Artwork().SequenceEqual(known), "Dock stopped tracking audio while the panel was closed");
         }
         button.PerformClick();
         var last = dock.OwnedForms.OfType<AudioPanel>().Single();
@@ -214,6 +227,7 @@ internal static partial class DockSmoke
         using var dock = CreateIsolatedDock(false, new ThemeCatalog(dir), new ProfileStore(dir));
         using var process = Process.GetCurrentProcess();
         Exception? failure = null;
+        AudioSession? observedSession = null;
         dock.Shown += async (_, _) =>
         {
             try
@@ -224,13 +238,15 @@ internal static partial class DockSmoke
                     button.PerformClick();
                     var panel = dock.OwnedForms.OfType<AudioPanel>().Single();
                     WaitForSearch(() => panel.Session?.State.DeviceId != null);
+                    observedSession = panel.Session;
                     return panel;
                 }
                 void ClosePanel(AudioPanel panel)
                 {
                     var session = panel.Session!;
                     panel.Close();
-                    Check(session.Completion.Wait(4000), "Audio worker remained active");
+                    Check(!session.Completion.IsCompleted,
+                        "Dock audio observation must remain active while the panel is closed");
                 }
                 async Task Sample(string label)
                 {
@@ -262,5 +278,7 @@ internal static partial class DockSmoke
         };
         Application.Run(dock);
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        Check(observedSession?.Completion.Wait(4000) == true,
+            "Closing the dock did not stop its shared audio observer");
     }
 }

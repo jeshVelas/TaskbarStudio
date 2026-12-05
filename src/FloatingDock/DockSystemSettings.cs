@@ -50,7 +50,7 @@ internal sealed partial class DockForm
             point = DockPlacement.Constrain(area, size, point);
             systemMenu.Show(systemButton, systemButton.PointToClient(point));
         };
-        row.Controls.Add(systemButton);
+        systemZone.Controls.Add(systemButton);
 
         void AddPage(string label, string target)
         {

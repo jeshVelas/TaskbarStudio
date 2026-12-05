@@ -3,7 +3,7 @@ namespace FloatingDock;
 internal sealed class DocumentSearchForm : Form
 {
     private readonly TextBox query = new() { Dock = DockStyle.Fill, MaxLength = 512,
-        AccessibleName = "Texto que buscar en Documentos", TabIndex = 0 };
+        AccessibleName = "Texto que buscar en Windows", TabIndex = 0 };
     private readonly Button submit = new() { Text = "&Buscar", AutoSize = true, Enabled = false, TabIndex = 0 };
     private readonly Button cancel = new() { Text = "&Cancelar", AutoSize = true, TabIndex = 1 };
     private readonly Label status = new() { AutoSize = true, Visible = false, AccessibleRole = AccessibleRole.Alert };
@@ -14,7 +14,7 @@ internal sealed class DocumentSearchForm : Form
     internal DocumentSearchForm(DocumentSearch search)
     {
         this.search = search;
-        Text = "Buscar en Documentos";
+        Text = "Buscar en Windows";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MinimizeBox = MaximizeBox = ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
@@ -24,7 +24,7 @@ internal sealed class DocumentSearchForm : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(12),
             ColumnCount = 1, GrowStyle = TableLayoutPanelGrowStyle.AddRows };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
-        layout.Controls.Add(new Label { Text = "Texto que buscar en Documentos", AutoSize = true });
+        layout.Controls.Add(new Label { Text = "Texto que buscar en Windows Search", AutoSize = true });
         layout.Controls.Add(query);
         status.MaximumSize = new Size(310, 0);
         layout.Controls.Add(status);
@@ -78,8 +78,7 @@ internal sealed class DocumentSearchForm : Form
         {
             SearchResult.Unsupported => "La búsqueda del dock requiere Windows 11.",
             SearchResult.ServiceUnavailable => "Windows Search no está disponible.",
-            SearchResult.FolderUnavailable => "La carpeta Documentos no está disponible.",
-            SearchResult.NoHandler => "Windows no tiene un controlador disponible para search-ms.",
+            SearchResult.NoHandler => "Windows no tiene un controlador disponible para el protocolo de búsqueda.",
             SearchResult.Denied => "Windows denegó la búsqueda. Comprueba los permisos o las directivas.",
             SearchResult.EmptyQuery => "Escribe un término de búsqueda.",
             _ => "Windows no pudo abrir la búsqueda en el Explorador."

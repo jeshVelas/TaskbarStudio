@@ -81,7 +81,7 @@ internal sealed class ConnectionsPanel : Form
         layout.Paint += (_, e) =>
         {
             foreach (Control c in new Control[] { adapters, networks })
-                if (c.ContainsFocus) KeyboardIndicator.Draw(e.Graphics,
+                if (c.ContainsFocus) KeyboardIndicator.DrawForSurface(e.Graphics,
                     Rectangle.Inflate(c.Bounds, LogicalToDeviceUnits(4), LogicalToDeviceUnits(4)), BackColor, DeviceDpi);
         };
         foreach (Control c in new Control[] { adapters, networks })
@@ -281,6 +281,11 @@ internal sealed partial class DockForm
     private readonly Func<ConnectionSession> startConnections;
     private ConnectionSession? dockConnections;
     internal WifiLink DisplayedLink { get; private set; } = WifiLink.Unavailable;
+    internal string DisplayedEthernet { get; private set; } = "sin adaptador visible";
+    internal bool WifiDetailsRestricted { get; private set; }
+    private bool HasEthernetAdapter => !DisplayedEthernet.Equals("sin adaptador visible", StringComparison.OrdinalIgnoreCase);
+    private bool EthernetConnected => DisplayedEthernet.Split(", ", StringSplitOptions.TrimEntries)
+        .Contains("conectado", StringComparer.OrdinalIgnoreCase);
     private int linkPosted;
 
     private ConnectionSession ObserveConnections()
@@ -304,39 +309,90 @@ internal sealed partial class DockForm
         if (dockConnections == null || stopping || IsDisposed) return;
         var view = dockConnections.View;
         var link = view.DockLink;
+        bool restricted = view.Wifi.Adapters.Any(adapter => adapter.Denied);
+        string ethernet = view.Adapters.Ethernet;
+        string? wifiError = view.Wifi.Error;
         string description = link switch
         {
-            WifiLink.Connected => "Wi-Fi conectado", WifiLink.Disconnected => "Wi-Fi desconectado",
-            WifiLink.RadioOff => "Wi-Fi deshabilitado", WifiLink.Changing => "Wi-Fi en transición",
+            WifiLink.Connected => "Wi-Fi conectado",
+            WifiLink.Disconnected => "Wi-Fi desconectado",
+            WifiLink.RadioOff => "Wi-Fi deshabilitado",
+            WifiLink.Changing => "Wi-Fi en transición",
             _ => "Estado Wi-Fi desconocido"
         };
-        if (view.Wifi.Adapters.Any(a => a.Denied)) description += " · detalles restringidos";
-        if (view.Wifi.Error is { } error) description += $" · {error}";
-        description += $" · Ethernet: {view.Adapters.Ethernet}";
+        if (restricted) description += " · detalles de Wi-Fi restringidos; enlace según Windows";
+        if (!string.IsNullOrWhiteSpace(wifiError)) description += $" · {wifiError}";
+        description += $" · Ethernet: {ethernet} · acceso a Internet no comprobado";
+        bool changed = DisplayedLink != link || DisplayedEthernet != ethernet || WifiDetailsRestricted != restricted ||
+            !StringComparer.Ordinal.Equals(connectionsButton.AccessibleDescription, description);
+        DisplayedLink = link;
+        DisplayedEthernet = ethernet;
+        WifiDetailsRestricted = restricted;
         connectionsButton.SetActionDescription("Abrir conexiones", description);
         if (toolTips.GetToolTip(connectionsButton) != description) toolTips.SetToolTip(connectionsButton, description);
-        if (DisplayedLink == link) return;
-        DisplayedLink = link;
-        connectionsButton.Invalidate();
+        if (changed) connectionsButton.Invalidate();
     }
 
     private void DrawLink(object? sender, PaintEventArgs e)
     {
-        // Paint the current link badge over the cached artwork.
         string mark = DisplayedLink switch
         {
-            WifiLink.Connected => "✓", WifiLink.Disconnected => "×", WifiLink.RadioOff => "–",
-            WifiLink.Changing => "…", _ => "?"
+            WifiLink.Connected => "✓",
+            WifiLink.Disconnected => "×",
+            WifiLink.RadioOff => "–",
+            WifiLink.Changing => "…",
+            _ => "?"
         };
-        int size = connectionsButton.LogicalToDeviceUnits(15);
-        int margin = connectionsButton.LogicalToDeviceUnits(3);
-        var rect = new Rectangle(connectionsButton.Width - margin - size, connectionsButton.Height - margin - size, size, size);
-        using var background = new SolidBrush(connectionsButton.BackColor);
-        e.Graphics.FillRectangle(background, rect);
-        TextRenderer.DrawText(e.Graphics, mark, connectionsButton.Font, rect, connectionsButton.ForeColor,
+        int side = Math.Min(connectionsButton.LogicalToDeviceUnits(18), Math.Min(connectionsButton.Width, connectionsButton.Height));
+        int margin = connectionsButton.LogicalToDeviceUnits(2);
+        var rect = new Rectangle(connectionsButton.Width - side - margin, connectionsButton.Height - side - margin, side, side);
+        Color stateColor = LinkColor(DisplayedLink);
+        using var background = new SolidBrush(styleSheet.HighContrast ? SystemColors.Control : styleSheet.Surface);
+        using var border = new Pen(styleSheet.HighContrast ? SystemColors.ControlText : stateColor,
+            Math.Max(1, connectionsButton.LogicalToDeviceUnits(1)));
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        e.Graphics.FillEllipse(background, rect);
+        e.Graphics.DrawEllipse(border, rect);
+        var textBounds = Rectangle.Inflate(rect, -connectionsButton.LogicalToDeviceUnits(1), -connectionsButton.LogicalToDeviceUnits(1));
+        TextRenderer.DrawText(e.Graphics, mark, connectionsButton.Font, textBounds,
+            styleSheet.HighContrast ? SystemColors.ControlText : stateColor,
+            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+
+        if (!HasEthernetAdapter) return;
+        int ethernetSide = Math.Min(connectionsButton.LogicalToDeviceUnits(14),
+            Math.Min(connectionsButton.Width, connectionsButton.Height));
+        var ethernetRect = new Rectangle(margin, margin, ethernetSide, ethernetSide);
+        bool disabled = DisplayedEthernet.Contains("deshabilitado", StringComparison.OrdinalIgnoreCase);
+        bool down = DisplayedEthernet.Split(", ", StringSplitOptions.TrimEntries)
+            .Contains("desconectado", StringComparer.OrdinalIgnoreCase);
+        bool dark = BackColor.GetBrightness() < .45f;
+        Color ethernetColor = styleSheet.HighContrast ? SystemColors.ControlText : EthernetConnected
+            ? dark ? Color.LightGreen : Color.FromArgb(0, 105, 62)
+            : disabled ? styleSheet.Text
+            : down ? dark ? Color.LightSalmon : Color.FromArgb(166, 47, 36)
+            : dark ? Color.Khaki : Color.FromArgb(112, 80, 0);
+        using var ethernetBackground = new SolidBrush(styleSheet.HighContrast ? SystemColors.Control : styleSheet.Surface);
+        using var ethernetBorder = new Pen(styleSheet.HighContrast ? SystemColors.ControlText : ethernetColor,
+            Math.Max(1, connectionsButton.LogicalToDeviceUnits(1)));
+        e.Graphics.FillEllipse(ethernetBackground, ethernetRect);
+        e.Graphics.DrawEllipse(ethernetBorder, ethernetRect);
+        TextRenderer.DrawText(e.Graphics, "E", connectionsButton.Font, ethernetRect, ethernetColor,
             TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
+    private Color LinkColor(WifiLink link)
+    {
+        if (styleSheet.HighContrast) return SystemColors.ControlText;
+        bool dark = BackColor.GetBrightness() < .45f;
+        return link switch
+        {
+            WifiLink.Connected => dark ? Color.LightGreen : Color.FromArgb(0, 105, 62),
+            WifiLink.Disconnected => dark ? Color.LightSalmon : Color.FromArgb(166, 47, 36),
+            WifiLink.RadioOff => styleSheet.Text,
+            WifiLink.Changing => dark ? Color.LightSkyBlue : Color.FromArgb(31, 91, 151),
+            _ => dark ? Color.Khaki : Color.FromArgb(112, 80, 0)
+        };
+    }
     private void CloseNetworkAndAudio() { connectionsPanel?.Close(); audioPanel?.Close(); }
 
     private void AddConnections()
@@ -360,6 +416,6 @@ internal sealed partial class DockForm
         };
         LocationChanged += (_, _) => connectionsPanel?.Place();
         connectionsButton.LocationChanged += (_, _) => connectionsPanel?.Place();
-        row.Controls.Add(connectionsButton);
+        systemZone.Controls.Add(connectionsButton);
     }
 }

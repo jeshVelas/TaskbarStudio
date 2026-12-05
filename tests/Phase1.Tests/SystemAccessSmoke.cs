@@ -12,11 +12,9 @@ internal static partial class DockSmoke
     {
         public bool SupportsSearch { get; set; } = true;
         internal Func<bool> Status = () => true;
-        internal string Folder = @"C:\Test & Docs";
         internal int Error;
         internal ConcurrentQueue<string> Requests = new();
         public bool IndexerRunning() => Status();
-        public string DocumentsFolder() => Folder;
         public void Open(string uri)
         {
             Requests.Enqueue(uri);
@@ -38,11 +36,8 @@ internal static partial class DockSmoke
         platform.Status = () => throw new Win32Exception(1060);
         Program.Check(Submit() == SearchResult.ServiceUnavailable, "Missing service");
         platform.Status = () => true;
-        platform.Folder = "";
-        Program.Check(Submit() == SearchResult.FolderUnavailable && platform.Requests.IsEmpty, "Missing folder or stray dispatch");
-        platform.Folder = @"C:\Test & Docs";
         Program.Check(Submit("  café &x=#%  ") == SearchResult.Submitted && platform.Requests.Single() ==
-            "search-ms:query=caf%C3%A9%20%26x%3D%23%25&crumb=location:C%3A%5CTest%20%26%20Docs", "Query or scope escaping");
+            "search:query=caf%C3%A9%20%26x%3D%23%25&", "Global query escaping or scope restriction");
         foreach (var (error, expected) in new[] { (1155, SearchResult.NoHandler), (5, SearchResult.Denied),
             (1260, SearchResult.Denied), (31, SearchResult.Failed) })
         {
@@ -71,30 +66,36 @@ internal static partial class DockSmoke
             appBarPlatform: new DockPositionModeTests.FakeAppBarPlatform(), searchPlatform: platform);
         dock.Show();
         dock.Activate();
+        Application.DoEvents();
+        if (GetForegroundWindow() != dock.Handle)
+            throw new WindowIntegrationSmoke.DesktopUnavailable(
+                "Search keyboard surface requires an interactively active dock; foreground activation was not forced.");
         var button = Descendants(dock).OfType<Button>().Single(b => b.Name == "document-search");
-        var close = (Button)dock.CancelButton!;
         var start = dock.ContextMenuStrip!.Items.Cast<ToolStripItem>().Single(i => i.Text?.StartsWith("Inicio") == true);
         Program.Check(!start.Enabled && start.Text!.Contains("tecla Windows"), "Start availability or alternative missing");
-        Program.Check(button.AccessibilityObject.Name == "Buscar en Documentos" &&
-            button.AccessibilityObject.Description!.Contains("Explorador") && button.Image != null, "Search accessibility");
+        Program.Check(button.AccessibilityObject.Name == "Buscar en Windows" &&
+            button.AccessibilityObject.Description!.Contains("Windows Search") && button.Image != null, "Search accessibility");
         var dark = button.ForeColor;
         Edit(dock, true, dialog =>
         {
             SelectTheme(dialog, "minimal-light");
-            Descendants(dialog).OfType<CheckBox>().Single(c => c.Text.Contains("&nombres")).Checked = false;
+            Program.Check(Descendants(dialog).OfType<Label>().Any(label => label.Text.Contains("descripciones emergentes")),
+                "Compact application names are not explained in settings");
         });
         Program.Check(button.Text == "" && button.Image != null && (SystemInformation.HighContrast || dark != button.ForeColor),
             "Icon-only profile or light colors");
         dock.SelectAppBarMode(true);
         Program.Check(dock.IsAppBarRegistered && dock.Bounds.Contains(button.RectangleToScreen(button.ClientRectangle)), "AppBar search bounds");
-        close.Focus();
-        Program.Check(Key(close, Keys.Shift | Keys.Tab) && button.Focused && Key(button, Keys.Tab) && close.Focused, "Search tab order");
         button.Focus();
+        var firstApplication = Descendants(dock).Single(c => c.Name == "application-zone").Controls.OfType<Button>()
+            .First(b => b.Visible);
+        Program.Check(Key(button, Keys.Tab) && firstApplication.Focused &&
+            Key(firstApplication, Keys.Shift | Keys.Tab) && button.Focused, "Search/application tab order");
         Key(button, Keys.Space, dispatch: true);
         var dialog = dock.OwnedForms.OfType<DocumentSearchForm>().Single();
         var field = Descendants(dialog).OfType<TextBox>().Single();
         Application.DoEvents();
-        Program.Check(field.Focused && field.AccessibilityObject.Name!.Contains("Documentos") &&
+        Program.Check(field.Focused && field.AccessibilityObject.Name!.Contains("Windows") &&
             !((Button)dialog.AcceptButton!).Enabled, "Initial query focus or empty submit");
         platform.Status = () => false;
         field.Text = "test";

@@ -61,11 +61,8 @@ internal sealed partial class DockForm
         }
         else
         {
-            int width = Math.Max(1, clockButton.Width - LogicalToDeviceUnits(8) - (clockButton.Image?.Width ?? 0));
-            string Fit(string value) => TextRenderer.MeasureText(value, Font, Size.Empty,
-                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width <= width ? value : Ellipsize(value, width, Font);
-            string text = Fit(face.Time) + Environment.NewLine + Fit(face.ShortDate);
-            if (clockButton.Text != text) clockButton.Text = text;
+            clockButton.Text = string.Empty;
+            clockButton.Invalidate();
         }
         string description = $"{face.FullDate} · {face.Time} · Abrir calendario";
         if (clockButton.AccessibleDescription != description)
@@ -74,6 +71,25 @@ internal sealed partial class DockForm
             toolTips.SetToolTip(clockButton, description);
         }
         calendar?.UpdateToday(face.Day);
+    }
+
+    internal static void DrawFloatingClock(Graphics graphics, Rectangle bounds, Font font, Color ink,
+        ClockFace face, int artworkWidth)
+    {
+        int scale = (int)Math.Round(graphics.DpiX / 96f * 1000);
+        int Px(int value) => Math.Max(1, (int)Math.Round(value * scale / 1000d));
+        int inset = Px(3);
+        int lineHeight = (bounds.Height - inset * 2) / 2;
+        int textLeft = bounds.Left + inset + artworkWidth + Px(5);
+        var textArea = new Rectangle(textLeft, bounds.Top + inset,
+            Math.Max(1, bounds.Right - inset - textLeft), lineHeight);
+        if (lineHeight < 2 || textArea.Width < 1) return;
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter |
+            TextFormatFlags.EndEllipsis;
+        TextRenderer.DrawText(graphics, face.CompactTime, font, textArea, ink, flags);
+        textArea.Y += lineHeight;
+        TextRenderer.DrawText(graphics, face.MonthDay, font, textArea, ink, flags);
     }
 
     // Paint at the final client size, after the Shell negotiation and WinForms layout.

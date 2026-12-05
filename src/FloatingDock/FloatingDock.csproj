@@ -4,6 +4,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <DockArtworkFolder>../iconsdesing/taskbar_minimal_icons_svg_png_ico/png</DockArtworkFolder>
+    <PendingArtworkRoot>../iconsdesing/Iconos_Wireframe_C2DCF9_PNG_ICO_SVG</PendingArtworkRoot>
+    <VolumeArtworkFolder>../iconsdesing/Secuencia_Volumen_Wireframe_C2DCF9/png</VolumeArtworkFolder>
+    <!-- Public builds exclude the newly supplied catalog until distribution review is complete. -->
+    <IconCatalogMode Condition="'$(IconCatalogMode)' == ''">PublicFallback</IconCatalogMode>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="TaskbarStudio.ico" />
@@ -11,10 +15,25 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
           ExcludeFromSingleFile="true" />
     <DockArtworkFile Include="$(DockArtworkFolder)/02_busqueda.png;$(DockArtworkFolder)/04_explorador_archivos.png;
-                             $(DockArtworkFolder)/07_ajustes.png;$(DockArtworkFolder)/12_calendario.png;
-                             $(DockArtworkFolder)/13_wifi.png;$(DockArtworkFolder)/15_volumen.png" />
-    <EmbeddedResource Include="@(DockArtworkFile->Exists())"
+      $(DockArtworkFolder)/07_ajustes.png;$(DockArtworkFolder)/12_calendario.png;
+      $(DockArtworkFolder)/13_wifi.png;$(DockArtworkFolder)/15_volumen.png" />
+    <EmbeddedResource Include="@(DockArtworkFile)"
                       LogicalName="FloatingDock.Artwork.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IconCatalogMode)' == 'LocalFull'">
+    <PendingTaskbarCatalog Include="$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/01_inicio.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/02_busqueda.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/03_vista_tareas.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/04_widgets.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/05_explorador.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/06_ajustes.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/07_wifi.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/08_bluetooth.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/09_volumen.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/10_bateria.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/11_notificaciones.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/12_reloj.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/13_red_ethernet.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/14_seguridad.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/15_captura_pantalla.png;$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png/16_energia.png" />
+    <PendingApplicationCatalog Include="$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/01_word.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/02_excel.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/03_powerpoint.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/04_onenote.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/05_outlook.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/06_pdf.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/07_chatgpt.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/08_gemini.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/09_claude.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/10_copilot.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/11_chrome.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/12_edge.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/13_brave.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/14_firefox.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/15_whatsapp.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/16_discord.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/17_telegram.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/18_teams.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/19_zoom.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/20_vscode.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/21_terminal.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/22_github.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/23_docker.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/24_spotify.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/25_vlc.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/26_youtube.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/27_camara.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/28_calculadora.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/29_calendario.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/30_correo.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/31_notas.png;$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png/32_papelera.png" />
+    <PendingVolumeCatalog Include="$(VolumeArtworkFolder)/01_volumen_mute.png;$(VolumeArtworkFolder)/02_volumen_10.png;$(VolumeArtworkFolder)/03_volumen_50.png;$(VolumeArtworkFolder)/04_volumen_80.png;$(VolumeArtworkFolder)/05_volumen_100.png;$(VolumeArtworkFolder)/06_volumen_10_ascendente.png;$(VolumeArtworkFolder)/07_volumen_50_ascendente.png;$(VolumeArtworkFolder)/08_volumen_80_ascendente.png;$(VolumeArtworkFolder)/09_volumen_100_ascendente.png;$(VolumeArtworkFolder)/10_volumen_10_descendente.png;$(VolumeArtworkFolder)/11_volumen_50_descendente.png;$(VolumeArtworkFolder)/12_volumen_80_descendente.png;$(VolumeArtworkFolder)/13_volumen_100_descendente.png" />
+    <EmbeddedResource Include="@(PendingTaskbarCatalog)"
+                      LogicalName="FloatingDock.Artwork.Taskbar.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="@(PendingApplicationCatalog)"
+                      LogicalName="FloatingDock.Artwork.App.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="@(PendingVolumeCatalog)"
+                      LogicalName="FloatingDock.Artwork.Volume.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Personalization/Personalization.csproj" />
     <ProjectReference Include="../ApplicationGrouping/ApplicationGrouping.csproj" />
     <ProjectReference Include="../WindowTracking/WindowTracking.csproj" />
@@ -22,4 +41,29 @@
     <ProjectReference Include="../AppBarSupport/AppBarSupport.csproj" />
     <InternalsVisibleTo Include="Phase1.Tests" />
   </ItemGroup>
+
+  <Target Name="ValidateIconCatalogMode" BeforeTargets="PrepareResources">
+    <Error Condition="'$(IconCatalogMode)' != 'LocalFull' and '$(IconCatalogMode)' != 'PublicFallback'"
+           Text="IconCatalogMode must be LocalFull or PublicFallback." />
+    <Error Condition="!Exists('%(DockArtworkFile.Identity)')"
+           Text="Required published fallback artwork is missing: %(DockArtworkFile.Identity)" />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('$(PendingArtworkRoot)/Paquete_1_Barra_de_Tareas_16/png')"
+           Text="LocalFull requires the distribution-pending taskbar icon package." />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('$(PendingArtworkRoot)/Paquete_2_Aplicaciones_Diarias_32/png')"
+           Text="LocalFull requires the distribution-pending application icon package." />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('$(VolumeArtworkFolder)')"
+           Text="LocalFull requires the distribution-pending volume icon sequence." />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('%(PendingTaskbarCatalog.Identity)')"
+           Text="LocalFull is missing a required taskbar icon: %(PendingTaskbarCatalog.Identity)" />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('%(PendingApplicationCatalog.Identity)')"
+           Text="LocalFull is missing a required application icon: %(PendingApplicationCatalog.Identity)" />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and !Exists('%(PendingVolumeCatalog.Identity)')"
+           Text="LocalFull is missing a required volume frame: %(PendingVolumeCatalog.Identity)" />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and '@(PendingTaskbarCatalog->Count())' != '16'"
+           Text="LocalFull requires exactly 16 taskbar PNGs; catalog inputs are missing or unexpected." />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and '@(PendingApplicationCatalog->Count())' != '32'"
+           Text="LocalFull requires exactly 32 application PNGs; catalog inputs are missing or unexpected." />
+    <Error Condition="'$(IconCatalogMode)' == 'LocalFull' and '@(PendingVolumeCatalog->Count())' != '13'"
+           Text="LocalFull requires exactly 13 volume PNGs; catalog inputs are missing or unexpected." />
+  </Target>
 </Project>

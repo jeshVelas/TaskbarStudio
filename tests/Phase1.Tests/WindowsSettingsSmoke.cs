@@ -65,6 +65,10 @@ internal static partial class DockSmoke
             appBarPlatform: new DockPositionModeTests.FakeAppBarPlatform(), windowsSettings: settings);
         dock.Show();
         dock.Activate();
+        Application.DoEvents();
+        if (DockSmoke.GetForegroundWindow() != dock.Handle)
+            throw new WindowIntegrationSmoke.DesktopUnavailable(
+                "Settings keyboard surface requires an interactively active dock; foreground activation was not forced.");
         var buttons = Descendants(dock).OfType<BarButton>().ToArray();
         var button = buttons.Single(b => b.Name == "system-settings");
         var clock = buttons.Single(b => b.Name == "local-clock");
@@ -72,8 +76,8 @@ internal static partial class DockSmoke
         var menu = button.ContextMenuStrip!;
         Program.Check(button.AccessibilityObject.Name == "Configuración de Windows" &&
             button.AccessibilityObject.Role == AccessibleRole.PushButton && button.AccessibilityObject.Description!.Contains("Sonido"), "Button accessibility");
-        clock.Focus();
-        Program.Check(Key(clock, Keys.Shift | Keys.Tab) && button.Focused && Key(button, Keys.Tab) && clock.Focused, "System button tab order");
+        Program.Check(!buttons.Any(b => b.AccessibleName == "Cerrar") &&
+            Key(button, Keys.Tab) && clock.Focused, "System zone tab order or close placement");
         button.Focus();
         Key(button, Keys.Space, dispatch: true);
         Program.Check(menu.Visible && menu.Items[0].Selected && Screen.FromControl(button).WorkingArea.Contains(menu.Bounds) &&
@@ -113,7 +117,8 @@ internal static partial class DockSmoke
         calendar.Close();
         search.PerformClick();
         dock.OwnedForms.OfType<DocumentSearchForm>().Single().Close();
-        dock.Close();
+        button.Focus();
+        Program.Check(Key(button, Keys.Escape) && !dock.Visible, "Escape no longer closes the dock without a permanent button");
     }
 
     internal static void SettingsClose(string dir)

@@ -55,27 +55,38 @@ internal static partial class DockSmoke
         var area = Screen.FromControl(dock).WorkingArea;
         Program.Check(dock.FormBorderStyle == FormBorderStyle.None && !dock.TopMost &&
             area.Contains(dock.Bounds), "Frame, z-order or work-area bounds");
-        int WidthFor(int count, bool labels = true)
+        int WidthFor(int count)
         {
             Edit(dock, true, dialog =>
             {
                 var boxes = Descendants(dialog).OfType<CheckBox>().ToArray();
                 boxes.Single(c => c.Text == "Calculadora").Checked = count >= 2;
                 boxes.Single(c => c.Text == "Explorador").Checked = count >= 3;
-                boxes.Single(c => c.Text.Contains("&nombres")).Checked = labels;
             });
-            var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).OrderBy(b => b.Left).ToArray();
-            Program.Check(visible.Length == count + 6 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
+            var visible = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
+            Program.Check(visible.Length == count + 5 && visible.All(b => dock.Bounds.Contains(b.RectangleToScreen(b.ClientRectangle))),
                 "Visible controls clipped or missing");
-            Program.Check(visible.All(b => b.Top == visible[0].Top && b.Height == visible[0].Height) &&
-                visible.Zip(visible.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left), "Misaligned controls");
+            var applications = Descendants(dock).Single(c => c.Name == "application-zone").Controls.OfType<BarButton>()
+                .Where(b => b.Visible).ToArray();
+            Program.Check(applications.Length == count && applications.All(b => b.Size == applications[0].Size &&
+                b.Text.Length == 0 && !string.IsNullOrWhiteSpace(b.AccessibleName)), "Application tiles are not compact and uniform");
+            var searchZone = Descendants(dock).Single(c => c.Name == "search-zone");
+            var systemZone = Descendants(dock).Single(c => c.Name == "system-zone");
+            Program.Check(searchZone.Controls.OfType<Button>().Any(b => b.Name == "document-search") &&
+                systemZone.Controls.OfType<Button>().Any(b => b.Name == "audio") &&
+                systemZone.Controls.OfType<Button>().Any(b => b.Name == "connections") &&
+                systemZone.Controls.OfType<Button>().Any(b => b.Name == "local-clock"), "System controls mixed with applications");
+            Program.Check(!systemZone.Controls.OfType<Button>().Any(b => b.AccessibleName == "Cerrar"),
+                "Close command remains in the system zone");
             return dock.Width;
         }
-        int three = WidthFor(3), two = WidthFor(2), one = WidthFor(1), iconOnly = WidthFor(1, false);
-        Console.WriteLine($"DPI={dock.DeviceDpi} widths(px) 3={three}, 2={two}, 1={one}, icon-only={iconOnly}");
-        Program.Check(three > two && two > one && one > iconOnly, "Width did not follow visible content");
+        int three = WidthFor(3), two = WidthFor(2), one = WidthFor(1);
+        Console.WriteLine($"DPI={dock.DeviceDpi} widths(px) 3={three}, 2={two}, 1={one}");
+        Program.Check(three > two && two > one, "Width did not follow application count");
         WidthFor(3);
-        var buttons = Descendants(dock).OfType<Button>().OrderBy(b => b.TabIndex).ToArray();
+        var buttons = new[] { Descendants(dock).Single(c => c.Name == "search-zone").Controls.OfType<Button>().Single(),
+            Descendants(dock).Single(c => c.Name == "application-zone").Controls.OfType<Button>().First(),
+            Descendants(dock).Single(c => c.Name == "system-zone").Controls.OfType<Button>().First() };
         dock.Activate();
         buttons[0].Focus();
         Program.Check(Key(buttons[0], Keys.Tab) && buttons[1].Focused, "Tab order");

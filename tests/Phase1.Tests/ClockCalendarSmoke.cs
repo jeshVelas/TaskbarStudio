@@ -23,28 +23,55 @@ internal static partial class DockSmoke
         using var clock = new MinuteClock(source, timer);
         clock.Changed += () => changes++;
         clock.Synchronize();
+        AssertFloatingClock(clock.Face, "en-US");
         Program.Check(clock.Running && timer.Interval == 125 && clock.Face.Time.StartsWith("11:59") &&
             clock.Face.Time.EndsWith("PM") && clock.Face.ShortDate == "11/29/2026", "US date, 12-hour clock or initial deadline");
         clock.Synchronize();
         Program.Check(changes == 0, "Duplicate minute published");
         now = now.Date.AddDays(1);
         timer.Fire();
+        AssertFloatingClock(clock.Face, "midnight rollover");
         Program.Check(changes == 1 && timer.Interval == 60000 && clock.Face.Day == now.Date &&
             clock.Face.Time.StartsWith("12:00") && clock.Face.Time.EndsWith("AM"), "Midnight rollover");
         now = now.AddHours(17).AddMilliseconds(3210);
         locale = "en-GB";
         timer.Fire();
+        AssertFloatingClock(clock.Face, "en-GB");
         Program.Check(changes == 2 && timer.Interval == 56790 && clock.Face.Time == "17:00" &&
             clock.Face.ShortDate == "30/11/2026", "Late tick drifted or retained US time/date");
         locale = "de-DE";
         now = now.AddHours(-2);
         timer.Fire();
+        AssertFloatingClock(clock.Face, "de-DE");
         Program.Check(clock.Face.Time == "15:00" && clock.Face.ShortDate == "30.11.2026", "Missed broadcast recovery");
         clock.Dispose();
         int stoppedReads = reads;
         timer.Fire();
         clock.Synchronize();
         Program.Check(disposed && !timer.Enabled && reads == stoppedReads, "Disposed clock kept a timer subscription");
+    }
+
+    private static void AssertFloatingClock(ClockFace face, string scenario)
+    {
+        Color background = Color.FromArgb(24, 28, 34), ink = Color.FromArgb(220, 232, 248);
+        using var bitmap = new Bitmap(96, 40);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(background);
+        DockForm.DrawFloatingClock(graphics, new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+            SystemFonts.MessageBoxFont ?? Control.DefaultFont, ink, face, 18);
+        bool HasInk(int top, int bottom)
+        {
+            for (int y = top; y < bottom; y++)
+            for (int x = 28; x < bitmap.Width; x++)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                if (Math.Abs(pixel.R - background.R) + Math.Abs(pixel.G - background.G) +
+                    Math.Abs(pixel.B - background.B) > 30) return true;
+            }
+            return false;
+        }
+        Program.Check(HasInk(0, bitmap.Height / 2) && HasInk(bitmap.Height / 2, bitmap.Height),
+            $"Floating clock time/date lines missing for {scenario}: {face}");
     }
 
     internal static void ClockCalendar(string dir)
@@ -63,22 +90,31 @@ internal static partial class DockSmoke
         var accessible = tile.AccessibilityObject;
         Program.Check(accessible.Role == AccessibleRole.PushButton && accessible.Name == "Reloj y calendario" &&
             accessible.Description!.Contains(clock.Read().Face.FullDate) && accessible.DefaultAction == "Abrir calendario", "Clock accessibility");
-        int textChanges = 0;
-        tile.TextChanged += (_, _) => textChanges++;
+        string initialDescription = tile.AccessibleDescription!;
         SendMessageW(dock.Handle, 0x001E, 0, 0);
-        Program.Check(textChanges == 0, "Same minute reassigned text");
+        Program.Check(tile.AccessibleDescription == initialDescription, "Same minute reassigned accessible clock text");
         offset = TimeSpan.FromHours(-5);
         SendMessageW(dock.Handle, 0x001E, 0, 0);
-        Program.Check(textChanges == 1 && tile.Text.Contains("20:09") && tile.Text.Contains("28/11/2026"), "Zone change across midnight");
+        var changedZone = clock.Read().Face;
+        Program.Check(tile.AccessibleDescription!.Contains(changedZone.Time) &&
+            tile.AccessibleDescription.Contains(changedZone.FullDate), "Zone change across midnight");
         utc = utc.AddDays(4).AddMinutes(17);
         SendMessageW(dock.Handle, 0x0218, 18, 0);
-        Program.Check(tile.Text.Contains("20:26") && tile.Text.Contains("02/12/2026"), "Resume missed new date");
+        var resumed = clock.Read().Face;
+        Program.Check(tile.AccessibleDescription!.Contains(resumed.Time) && tile.AccessibleDescription.Contains(resumed.FullDate),
+            "Resume missed new date");
         utc = utc.AddHours(-3);
         SendMessageW(dock.Handle, 0x001E, 0, 0);
-        Program.Check(tile.Text.Contains("17:26"), "Manual wall-clock change");
+        var changedTime = clock.Read().Face;
+        Program.Check(tile.AccessibleDescription!.Contains(changedTime.Time) &&
+            tile.AccessibleDescription.Contains(changedTime.FullDate), "Manual wall-clock change");
         locale = "en-US";
         SendMessageW(dock.Handle, 0x001A, 0, 0);
-        Program.Check(tile.Text.Contains("PM") && tile.Text.Contains("12/2/2026"), "Format change");
+        var changedFormat = clock.Read().Face;
+        Program.Check(tile.AccessibleDescription!.Contains(changedFormat.Time) &&
+            tile.AccessibleDescription.Contains(changedFormat.FullDate),
+            "Format change");
+        AssertFloatingClock(clock.Read().Face, "live en-US calendar date");
         search.Focus();
         Program.Check(Key(search, Keys.Shift | Keys.Tab) && tile.Focused && Key(tile, Keys.Tab) && search.Focused, "Clock tab order");
         tile.Focus();
@@ -136,10 +172,27 @@ internal static partial class DockSmoke
         var month = Descendants(dock.OwnedForms.OfType<CalendarPopup>().Single()).OfType<MonthCalendar>().Single();
         var after = DateTime.Now;
         string Normalize(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+        using var clockImage = Capture(tile);
+        int textLeft = Math.Min(clockImage.Width - 1, (tile.Image?.Width ?? 0) + dock.LogicalToDeviceUnits(8));
+        bool HasClockInk(int top, int bottom)
+        {
+            for (int y = top; y < bottom; y++)
+            for (int x = textLeft; x < clockImage.Width; x++)
+            {
+                var pixel = clockImage.GetPixel(x, y);
+                var background = tile.BackColor;
+                if (Math.Abs(pixel.R - background.R) + Math.Abs(pixel.G - background.G) +
+                    Math.Abs(pixel.B - background.B) > 48) return true;
+            }
+            return false;
+        }
+        string description = tile.AccessibleDescription ?? string.Empty;
         Program.Check(new[] { before, after }.Any(t => month.TodayDate == t.Date &&
-            Normalize(tile.Text).Contains(Normalize(t.ToString("t", CultureInfo.CurrentCulture))) &&
-            Normalize(tile.Text).Contains(Normalize(t.ToString("d", CultureInfo.CurrentCulture)))), "Actual local time/date in dock");
-        Console.WriteLine($"Local clock ({CultureInfo.CurrentCulture.Name}) {tile.Text.Replace(Environment.NewLine, " · ")}");
+            Normalize(description).Contains(Normalize(t.ToString("t", CultureInfo.CurrentCulture))) &&
+            Normalize(description).Contains(Normalize(t.ToString("D", CultureInfo.CurrentCulture)))) &&
+            HasClockInk(0, clockImage.Height / 2) && HasClockInk(clockImage.Height / 2, clockImage.Height),
+            "Actual local time/date in dock and visible two-line clock");
+        Console.WriteLine($"Local clock ({CultureInfo.CurrentCulture.Name}) {description}");
         dock.Close();
     }
 

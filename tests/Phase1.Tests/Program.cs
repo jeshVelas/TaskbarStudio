@@ -26,6 +26,11 @@ internal static partial class Program
             Console.Error.WriteLine($"BLOCKED {name}: {ex.Message}");
             Environment.ExitCode = 2;
         }
+        catch (InvalidOperationException ex) when (ex.Message == "Windows taskbar unavailable.")
+        {
+            Console.Error.WriteLine($"BLOCKED {name}: {ex.Message}");
+            Environment.ExitCode = 2;
+        }
         finally { temp.Delete(recursive: true); }
     }
 
@@ -41,16 +46,53 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        if (args is ["--measure-visual" or "--visual"])
+        if (args.SequenceEqual(["--catalog-resource-smoke"]))
+        {
+            var assembly = typeof(FloatingDock.VisualCatalog).Assembly;
+            string[] resourceNames = assembly.GetManifestResourceNames();
+            string[] catalogResources = resourceNames.Where(name => name.StartsWith("FloatingDock.Artwork.Taskbar.", StringComparison.Ordinal) ||
+                name.StartsWith("FloatingDock.Artwork.App.", StringComparison.Ordinal) ||
+                name.StartsWith("FloatingDock.Artwork.Volume.", StringComparison.Ordinal)).ToArray();
+            int taskbar = catalogResources.Count(name => name.StartsWith("FloatingDock.Artwork.Taskbar.", StringComparison.Ordinal));
+            int apps = catalogResources.Count(name => name.StartsWith("FloatingDock.Artwork.App.", StringComparison.Ordinal));
+            int volume = catalogResources.Count(name => name.StartsWith("FloatingDock.Artwork.Volume.", StringComparison.Ordinal));
+            bool full = taskbar == 16 && apps == 32 && volume == 13;
+            bool fallback = taskbar == 0 && apps == 0 && volume == 0;
+            Check(full || fallback, $"Catalog must be complete LocalFull or explicit PublicFallback; got {taskbar}/{apps}/{volume}");
+            Check(new[] { "02_busqueda", "04_explorador_archivos", "07_ajustes", "12_calendario", "13_wifi", "15_volumen" }
+                .All(name => resourceNames.Contains($"FloatingDock.Artwork.{name}.png", StringComparer.Ordinal)),
+                "Published fallback artwork is incomplete");
+            var catalog = FloatingDock.VisualCatalog.Load(name => assembly.GetManifestResourceStream(
+                $"FloatingDock.Artwork.{name}.png"));
+            foreach (FloatingDock.DockArtwork artwork in Enum.GetValues<FloatingDock.DockArtwork>())
+            {
+                using var image = catalog.Render(artwork, 24, System.Drawing.Color.White);
+                Check(image is { Width: 24, Height: 24 }, $"Runtime catalog could not render {artwork}");
+            }
+            using (var speaker = catalog.RenderVolume(24, System.Drawing.Color.White, 63, false))
+                Check(speaker is { Width: 24, Height: 24 }, "Runtime catalog could not render volume fallback");
+            using var notepad = catalog.RenderLauncher(Personalization.DockIcon.Notepad, 24, System.Drawing.Color.White);
+            Check(full ? notepad is { Width: 24, Height: 24 } : notepad is null,
+                "Launcher rendering did not match the selected catalog mode");
+            Console.WriteLine($"PASS {(full ? "LocalFull" : "PublicFallback")} catalog resource mode ({taskbar}/{apps}/{volume})");
+            return;
+        }
+        if (args is ["--measure-visual" or "--visual"] or ["--visual", _])
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args[0] == "--measure-visual") Test("Dock startup, theme changes and close", DockSmoke.MeasureVisual);
+            if (args[0] == "--measure-visual")
+            {
+                Test("Dock startup, theme changes and close", DockSmoke.MeasureVisual);
+                Test("Open a two-window group", WindowIntegrationSmoke.MeasureGroupPicker);
+            }
             else
             {
-                Test("Embedded artwork, fallbacks, alpha, contrast and DPI", DockSmoke.VisualResources);
-                Test("Dock artwork across themes, groups, modes, focus and disposal", DockSmoke.VisualSurface);
+                Test("Embedded artwork, fallbacks, alpha, contrast and DPI",
+                    dir => DockSmoke.VisualResources(dir, args.Length == 2 ? args[1] : null));
+                Test("Dock artwork across themes, groups, modes, focus and disposal",
+                    dir => DockSmoke.VisualSurface(dir, args.Length == 2 ? args[1] : null));
             }
             return;
         }
@@ -189,7 +231,7 @@ internal static partial class Program
             }
             if (args[0] == "--system-access")
             {
-                Test("Scoped and encoded search, compatibility, missing services and policy errors", _ => DockSmoke.SearchService());
+                Test("Global Windows Search protocol, encoding, service and policy errors", _ => DockSmoke.SearchService());
                 Test("Search keyboard access, themes, profile, AppBar and error recovery", DockSmoke.SearchSurface);
                 Test("Closing the dock cancels a pending search before Shell dispatch", DockSmoke.CloseDuringSearch);
                 return;

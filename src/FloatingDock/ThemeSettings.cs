@@ -8,7 +8,7 @@ internal sealed class ThemeSettings : Form
         Width = 240, AccessibleName = "Tema activo", DisplayMember = nameof(Theme.Name) };
     private readonly ComboBox profiles = new() { DropDownStyle = ComboBoxStyle.DropDownList,
         Width = 240, AccessibleName = "Perfil", DisplayMember = nameof(Profile.Name) };
-    private readonly CheckBox labels = new() { Text = "Mostrar &nombres en el dock", AutoSize = true };
+    private readonly Label compactTilesInfo = new() { Text = "Los nombres de aplicaciones aparecen en sus descripciones emergentes.", AutoSize = true };
     private readonly CheckBox notepad = new() { Text = "Bloc de notas", AutoSize = true };
     private readonly CheckBox calculator = new() { Text = "Calculadora", AutoSize = true };
     private readonly CheckBox explorer = new() { Text = "Explorador", AutoSize = true };
@@ -53,7 +53,7 @@ internal sealed class ThemeSettings : Form
         };
         choices.Items.AddRange(available.ToArray());
         content.Controls.Add(choices);
-        content.Controls.Add(labels);
+        content.Controls.Add(compactTilesInfo);
         var tray = new CheckBox { Name = "show-tray-icon", AutoSize = true, Checked = draft.ShowTrayIcon,
             Text = "Mostrar icono de Taskbar Studio en la &bandeja del sistema",
             AccessibleDescription = "Preferencia para todos los perfiles. Permite mostrar, ocultar y cerrar el dock desde la bandeja." };
@@ -131,7 +131,7 @@ internal sealed class ThemeSettings : Form
         };
     }
 
-    private void CaptureOptions() => draft.Configure(((Theme)choices.SelectedItem!).Id, labels.Checked,
+    private void CaptureOptions() => draft.Configure(((Theme)choices.SelectedItem!).Id, draft.Selected.ShowLabels,
         new DockShortcuts(notepad.Checked, calculator.Checked, explorer.Checked));
 
     private void SwitchProfile()
@@ -155,7 +155,6 @@ internal sealed class ThemeSettings : Form
     {
         var p = draft.Selected;
         choices.SelectedItem = choices.Items.Cast<Theme>().FirstOrDefault(t => t.Id == p.ThemeId) ?? ThemeCatalog.Default;
-        labels.Checked = p.ShowLabels;
         notepad.Checked = p.Shortcuts.Notepad;
         calculator.Checked = p.Shortcuts.Calculator;
         explorer.Checked = p.Shortcuts.Explorer;

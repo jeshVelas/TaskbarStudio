@@ -58,8 +58,9 @@ internal sealed partial class DockForm
 
             entry.Item.Group = group;
             entry.Item.Launcher = group.Launcher == null ? null : catalog.First(i => i.Id == group.Launcher.Id);
+            bool active = group.Windows.Any(window => window.IsActive && !window.IsMinimized);
             var view = new GroupView(entry.Item.Label, group.Launcher?.Id, group.Count, group.MinimizedCount,
-                group.ActiveWindow != null, group.Icon);
+                active, group.Icon);
             var previous = entry.View;
             if (previous != view || forceStyle)
             {
@@ -67,7 +68,8 @@ internal sealed partial class DockForm
                 if (view.Icon.Window != previous?.Icon.Window)
                 {
                     entry.Item.SetWindowIcon(null);
-                    entry.NeedsWindowIcon = view.Icon.Window.HasValue && view.Icon.BuiltIn == null;
+                    entry.NeedsWindowIcon = view.Icon.Window.HasValue && view.Icon.BuiltIn == null &&
+                        !IconRenderer.HasIdentifiedApplicationIcon(group.Key.Application, group.Windows);
                 }
                 entry.View = view;
                 var size = entry.Button.Size;
@@ -87,22 +89,16 @@ internal sealed partial class DockForm
 
     private void OrderGroupButtons()
     {
-        int index = 1; // grip stays first
+        int index = 0;
         foreach (var (_, button) in launchers) Place(button);
         foreach (var launcher in catalog)
             if (groupEntries.Values.FirstOrDefault(e => e.Item.Launcher == launcher) is {} pinned) Place(pinned.Button);
         bool hasTemporary = groupEntries.Values.Any(e => !e.Item.Group.IsPinned);
         windowSeparator.Visible = hasTemporary;
-        windowHeader.Visible = hasTemporary && !appBarRegistered;
+        windowHeader.Visible = false;
         Place(windowSeparator);
         Place(windowHeader);
         foreach (var entry in groupEntries.Values.Where(e => !e.Item.Group.IsPinned)) Place(entry.Button);
-        Place(audioButton);
-        Place(connectionsButton);
-        Place(systemButton);
-        Place(clockButton);
-        Place(searchButton);
-        Place(close);
         UpdateTabOrder();
 
         void Place(Control control)
@@ -120,24 +116,18 @@ internal sealed partial class DockForm
         if (style)
         {
             var layout = theme.Layout;
-            int size = LogicalToDeviceUnits(layout.IconSize);
-            int gap = LogicalToDeviceUnits(layout.Gap);
+            int gap = LogicalToDeviceUnits(StudioStyle.DockItemGap);
             var margin = StudioStyle.Margin(gap);
-            button.Text = ShowLabels ? Ellipsize(view.Label, LogicalToDeviceUnits(180), Font) : string.Empty;
-            int minimum = LogicalToDeviceUnits(layout.ButtonWidth);
-            int width = appBarRegistered ? AppBarControlWidth(margin) : ShowLabels
-                ? Math.Max(minimum, TextRenderer.MeasureText(button.Text, Font).Width + LogicalToDeviceUnits(8))
-                : size + LogicalToDeviceUnits(16);
-            button.MinimumSize = new Size(ShowLabels ? minimum : width, 0);
-            button.Size = new Size(width, size + LogicalToDeviceUnits(2 * StudioStyle.TilePadding) + (ShowLabels ? Font.Height : 0));
-            styleSheet.Apply(button, surface, margin);
+            button.Text = string.Empty;
+            SizeApplicationButton(button, margin);
+            button.Margin = margin;
         }
+        if (style || button.BackColor != surface) styleSheet.Apply(button, surface, button.Margin);
         button.Name = entry.Item.Id;
         string name = view.Count > 1 ? $"{view.Label}, grupo de {view.Count} ventanas" : view.Label;
         if (button.AccessibleName != name) button.AccessibleName = name;
-        button.SetWindowState(view.Count, view.Minimized, view.Active);
-        var border = view.Active ? styleSheet.Artwork : styleSheet.Edge(surface);
-        button.SetOutline(BackColor, border);
+        button.SetWindowState(view.Count, view.Minimized, view.Active, styleSheet);
+        button.SetOutline(styleSheet.Surface, styleSheet.Surface);
         string action = view.Count switch
         {
             0 => "Abrir aplicación",
@@ -159,13 +149,17 @@ internal sealed partial class DockForm
 
     private void ActivateGroup(GroupBarItem item)
     {
-        var group = item.Group;
-        int count = group.Count;
-        var single = count == 1 ? group.Windows.Single().Instance : (WindowInstance?)null;
         SynchronizeLatest();
-        if (!groupEntries.TryGetValue(group.Key, out var entry) || entry.Item != item || stopping) return;
-        if (single is {} instance) ExecuteSelection(item, instance, GroupWindowAction.Activate);
-        else if (count == 0 && item.Group.Count == 0) item.Launcher?.Activate();
+        if (!groupEntries.TryGetValue(item.Group.Key, out var entry) || entry.Item != item || stopping) return;
+        var windows = item.Group.Windows;
+        if (windows.Count == 1)
+        {
+            var window = windows.Single();
+            var action = appBarRegistered && window.IsActive
+                ? GroupWindowAction.Minimize : GroupWindowAction.Activate;
+            ExecuteSelection(item, window.Instance, action);
+        }
+        else if (windows.Count == 0) item.Launcher?.Activate();
         else if (item.Group.Count > 1) entry.Menu.ShowPicker();
     }
 

@@ -5,13 +5,12 @@ using Microsoft.Win32.SafeHandles;
 
 namespace FloatingDock;
 
-internal enum SearchResult { Submitted, EmptyQuery, Unsupported, ServiceUnavailable, FolderUnavailable, NoHandler, Denied, Failed }
+internal enum SearchResult { Submitted, EmptyQuery, Unsupported, ServiceUnavailable, NoHandler, Denied, Failed }
 
 internal interface ISearchPlatform
 {
     bool SupportsSearch { get; }
     bool IndexerRunning();
-    string DocumentsFolder();
     void Open(string uri);
 }
 
@@ -26,10 +25,7 @@ internal sealed class DocumentSearch(ISearchPlatform platform)
         {
             if (!platform.SupportsSearch) return SearchResult.Unsupported;
             if (!platform.IndexerRunning()) return SearchResult.ServiceUnavailable;
-            string folder = platform.DocumentsFolder();
-            if (!Path.IsPathFullyQualified(folder)) return SearchResult.FolderUnavailable;
-            string uri = "search-ms:query=" + Uri.EscapeDataString(query) +
-                "&crumb=location:" + Uri.EscapeDataString(folder);
+            string uri = "search:query=" + Uri.EscapeDataString(query) + "&";
             token.ThrowIfCancellationRequested();
             platform.Open(uri);
             return SearchResult.Submitted;
@@ -53,8 +49,7 @@ internal sealed class DocumentSearch(ISearchPlatform platform)
 
 internal sealed class WindowsSearchPlatform : ISearchPlatform
 {
-    public bool SupportsSearch => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
-    public string DocumentsFolder() => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+    public bool SupportsSearch => OperatingSystem.IsWindows();
 
     public void Open(string uri)
     {

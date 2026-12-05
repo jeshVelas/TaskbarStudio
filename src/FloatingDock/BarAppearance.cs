@@ -26,8 +26,17 @@ internal static class BarAppearance
     }
 }
 
+internal enum DockWindowVisualState { Closed, Open, Active, Minimized }
+
 internal sealed class BarButton : Button
 {
+    private const int WmKeyDown = 0x0100;
+    private const int WmSysKeyDown = 0x0104;
+    private const int WmMouseMove = 0x0200;
+    private const int WmLeftButtonDown = 0x0201;
+    private const int WmRightButtonDown = 0x0204;
+    private const int WmMiddleButtonDown = 0x0207;
+    private const int WmXButtonDown = 0x020B;
     private GraphicsPath? outline;
     private GraphicsPath? corners;
     private SolidBrush? backdrop;
@@ -35,9 +44,22 @@ internal sealed class BarButton : Button
     private Size geometry;
     private int dpi;
     internal int OpenWindowCount { get; private set; }
-    internal bool IsActiveWindow { get; private set; }
-    private int minimizedCount;
-    internal bool IsMinimizedWindow => OpenWindowCount > 0 && minimizedCount == OpenWindowCount;
+    internal DockWindowVisualState WindowVisualState { get; private set; }
+    internal bool IsActiveWindow => WindowVisualState == DockWindowVisualState.Active;
+    internal Color OutlineColor => edge?.Color ?? BackColor;
+    internal bool IsMinimizedWindow => WindowVisualState == DockWindowVisualState.Minimized;
+    internal bool NativeFocusCueSuppressed => !ShowFocusCues;
+    private Color activeIndicatorColor;
+    private Color openIndicatorColor;
+    private Color minimizedIndicatorColor;
+    internal bool ShowsKeyboardFocus => ResolveKeyboardFocus(Focused,
+        (FindForm() as DockForm)?.KeyboardNavigationMode == true);
+
+    internal static bool ResolveKeyboardFocus(bool focused, bool keyboardNavigation) => focused && keyboardNavigation;
+
+    // The dock paints its keyboard cue using modality state. ButtonBase's separate rectangle
+    // would otherwise be superimposed on that cue and cannot represent mouse-vs-keyboard input.
+    protected override bool ShowFocusCues => false;
 
     internal void ReplaceImage(Bitmap? image)
     {
@@ -54,14 +76,29 @@ internal sealed class BarButton : Button
         if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.DescriptionChange, -1);
     }
 
-    internal void SetWindowState(int count, int minimized, bool active)
+    internal void SetWindowState(int count, int minimized, bool active, StudioStyle style)
     {
-        bool repaint = active != IsActiveWindow || Math.Min(2, OpenWindowCount) != Math.Min(2, count) ||
-            (minimizedCount > 0) != (minimized > 0) || IsMinimizedWindow != (count > 0 && minimized == count);
-        OpenWindowCount = count;
-        IsActiveWindow = active;
-        minimizedCount = minimized;
+        int windows = Math.Max(0, count);
+        int minimizedWindows = Math.Clamp(minimized, 0, windows);
+        var next = ResolveWindowVisualState(windows, minimizedWindows, active);
+        var nextActiveColor = style.ActiveIndicator;
+        var nextOpenColor = style.OpenIndicator;
+        var nextMinimizedColor = style.MinimizedIndicator;
+        bool repaint = next != WindowVisualState || activeIndicatorColor != nextActiveColor ||
+            openIndicatorColor != nextOpenColor || minimizedIndicatorColor != nextMinimizedColor;
+        OpenWindowCount = windows;
+        WindowVisualState = next;
+        activeIndicatorColor = nextActiveColor;
+        openIndicatorColor = nextOpenColor;
+        minimizedIndicatorColor = nextMinimizedColor;
         if (repaint) Invalidate();
+    }
+
+    internal static DockWindowVisualState ResolveWindowVisualState(int count, int minimized, bool active)
+    {
+        if (count <= 0) return DockWindowVisualState.Closed;
+        if (active && minimized < count) return DockWindowVisualState.Active;
+        return minimized >= count ? DockWindowVisualState.Minimized : DockWindowVisualState.Open;
     }
 
     internal void SetOutline(Color background, Color border)
@@ -75,7 +112,7 @@ internal sealed class BarButton : Button
     }
 
     // Keep native Button input, labels, icons, hover, press and accessibility.
-    // Only the tile edge is painted here. Paths change with size or monitor DPI.
+    // Draw one reserved window-state marker; keyboard focus remains an independent frame.
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -101,48 +138,59 @@ internal sealed class BarButton : Button
             e.Graphics.FillPath(backdrop, corners!);
             e.Graphics.DrawPath(edge!, outline!);
         }
-        if (IsActiveWindow)
+        if (WindowVisualState != DockWindowVisualState.Closed)
         {
-            using var marker = new SolidBrush(ForeColor);
-            int diameter = Math.Max(4, LogicalToDeviceUnits(6));
-            e.Graphics.FillEllipse(marker, Width - diameter - LogicalToDeviceUnits(5),
-                LogicalToDeviceUnits(5), diameter, diameter);
-        }
-        if (OpenWindowCount > 0)
-        {
-            using var marker = new SolidBrush(ForeColor);
-            int side = Math.Max(2, LogicalToDeviceUnits(3));
-            int x = LogicalToDeviceUnits(5);
-            int y = Height - side - LogicalToDeviceUnits(3);
-            e.Graphics.FillEllipse(marker, x, y, side, side);
-            if (OpenWindowCount > 1) e.Graphics.FillEllipse(marker, x + side + 2, y, side, side);
-        }
-        if (minimizedCount > 0)
-        {
-            using var marker = new Pen(ForeColor, Math.Max(1, LogicalToDeviceUnits(2)));
-            int right = Width - LogicalToDeviceUnits(6);
-            int left = right - LogicalToDeviceUnits(12);
-            int y = Height - LogicalToDeviceUnits(5);
-            if (IsMinimizedWindow) e.Graphics.DrawLine(marker, left, y, right, y);
-            else
+            int center = Width / 2;
+            int y = Height - LogicalToDeviceUnits(4);
+            switch (WindowVisualState)
             {
-                int segment = LogicalToDeviceUnits(4);
-                e.Graphics.DrawLine(marker, left, y, left + segment, y);
-                e.Graphics.DrawLine(marker, right - segment, y, right, y);
+                case DockWindowVisualState.Active:
+                {
+                    int width = LogicalToDeviceUnits(12);
+                    int height = Math.Max(2, LogicalToDeviceUnits(2));
+                    using var marker = new SolidBrush(activeIndicatorColor.IsEmpty ? ForeColor : activeIndicatorColor);
+                    e.Graphics.FillRectangle(marker, center - width / 2, y - height / 2, width, height);
+                    break;
+                }
+                case DockWindowVisualState.Open:
+                {
+                    int diameter = Math.Max(3, LogicalToDeviceUnits(4));
+                    using var marker = new SolidBrush(openIndicatorColor.IsEmpty ? ForeColor : openIndicatorColor);
+                    e.Graphics.FillEllipse(marker, center - diameter / 2, y - diameter / 2, diameter, diameter);
+                    break;
+                }
+                case DockWindowVisualState.Minimized:
+                {
+                    int width = LogicalToDeviceUnits(8);
+                    int height = Math.Max(1, LogicalToDeviceUnits(1));
+                    using var marker = new SolidBrush(minimizedIndicatorColor.IsEmpty ? ForeColor : minimizedIndicatorColor);
+                    e.Graphics.FillRectangle(marker, center - width / 2, y - height / 2, width, height);
+                    break;
+                }
             }
         }
         e.Graphics.SmoothingMode = smoothing;
-        if (Focused)
+        if (ShowsKeyboardFocus)
         {
             var bounds = ClientRectangle;
             // Keep the bottom strip legible even on an empty pinned group.
             if (Tag is GroupBarItem) bounds.Height -= LogicalToDeviceUnits(7);
-            KeyboardIndicator.Draw(e.Graphics, bounds, BackColor, DeviceDpi);
+            var ink = FindForm() is DockForm dock ? dock.FocusIndicatorColor : KeyboardIndicator.FocusInk(BackColor);
+            KeyboardIndicator.Draw(e.Graphics, bounds, ink, DeviceDpi, StudioStyle.CornerRadius);
         }
     }
 
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg is WmKeyDown or WmSysKeyDown)
+            (FindForm() as DockForm)?.SetKeyboardNavigationMode(true);
+        else if (m.Msg is WmMouseMove or WmLeftButtonDown or WmRightButtonDown or WmMiddleButtonDown or WmXButtonDown)
+            (FindForm() as DockForm)?.SetKeyboardNavigationMode(false);
+        base.WndProc(ref m);
+    }
 
     protected override void Dispose(bool disposing)
     {
