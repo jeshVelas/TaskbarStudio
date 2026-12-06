@@ -83,7 +83,8 @@ internal sealed partial class DockForm : Form
     public DockForm(bool loadTest, ThemeCatalog themes, ProfileStore profiles, IReadOnlyList<IBarItem>? items = null,
         WindowTracker? windowTracker = null, IWindowActionService? windowActions = null, IAppBarPlatform? appBarPlatform = null,
         ISearchPlatform? searchPlatform = null, LocalClock? clockSource = null, WindowsSettings? windowsSettings = null,
-        Func<Action, IAudioEndpoint>? connectAudio = null, Func<ConnectionSession>? startConnections = null)
+        Func<Action, IAudioEndpoint>? connectAudio = null, Func<ConnectionSession>? startConnections = null,
+        IPowerPlatform? powerPlatform = null)
     {
         this.themes = themes;
         this.profiles = profiles;
@@ -94,6 +95,7 @@ internal sealed partial class DockForm : Form
         this.windowsSettings = windowsSettings ?? new WindowsSettings();
         this.startConnections = startConnections ?? (() => new ConnectionSession());
         this.connectAudio = connectAudio ?? (signal => new CoreAudio(signal));
+        powerMonitor = new PowerMonitor(powerPlatform ?? new Win32PowerPlatform());
         clock = new MinuteClock(clockSource ?? new LocalClock());
         clock.Changed += RenderClock;
         icons = new IconRenderer(profiles.Icons);
@@ -154,6 +156,7 @@ internal sealed partial class DockForm : Form
         systemZone.Controls.Add(systemSeparator);
         AddAudio();
         AddConnections();
+        AddBattery();
         AddSystemSettings();
         systemZone.Controls.Add(clockButton);
         clockButton.Paint += (_, e) =>
@@ -224,6 +227,7 @@ internal sealed partial class DockForm : Form
         base.OnHandleCreated(e);
         capsuleGeometry = null;
         UpdateCapsuleRegion();
+        if (powerMonitor?.Started == true) powerMonitor.Attach(Handle);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -503,7 +507,8 @@ internal sealed partial class DockForm : Form
 
         systemButton.Size = audioButton.Size = connectionsButton.Size = searchButton.Size =
             new Size(controlWidth, height);
-        foreach (var button in new[] { systemButton, audioButton, connectionsButton, searchButton })
+        batteryButton.Size = new Size(controlWidth, height);
+        foreach (var button in new[] { systemButton, audioButton, connectionsButton, searchButton, batteryButton })
         {
             button.Text = string.Empty;
             button.TextImageRelation = TextImageRelation.Overlay;
@@ -580,7 +585,7 @@ internal sealed partial class DockForm : Form
 
     private void OrderSystemControls()
     {
-        Control[] order = [connectionsButton, audioButton, systemSeparator, systemButton, clockButton];
+        Control[] order = [connectionsButton, audioButton, batteryButton, systemSeparator, systemButton, clockButton];
         for (int index = 0; index < order.Length; index++)
             if (systemZone.Controls.GetChildIndex(order[index]) != index)
                 systemZone.Controls.SetChildIndex(order[index], index);
@@ -588,6 +593,7 @@ internal sealed partial class DockForm : Form
 
     private bool LayoutVisible(Control control)
     {
+        if (control == batteryButton) return batteryVisible;
         if (control == windowHeader) return false;
         if (control == windowSeparator) return groupEntries.Values.Any(entry => !entry.Item.Group.IsPinned);
         var launcher = launchers.FirstOrDefault(entry => ReferenceEquals(entry.Button, control));
@@ -899,6 +905,7 @@ internal sealed partial class DockForm : Form
     protected override void WndProc(ref Message message)
     {
         base.WndProc(ref message);
+        if (message.Msg == 0x0218) ReceivePowerBroadcast((int)message.WParam, message.LParam);
         if (message.Msg == 0x0218 && (long)message.WParam is 6 or 7 or 18) dockAudioSession?.Resume();
         if (message.Msg == 0x007E) CloseNetworkAndAudio();
         // NotifyIcon handles its own registration. Only renew the visible AppBar lease here.
@@ -1011,6 +1018,7 @@ internal sealed partial class DockForm : Form
             if (appBarRegistered && !TryRemoveAppBar())
                 throw new InvalidOperationException("Windows no confirmó la retirada de AppBar. Reintente antes de destruir la ventana.");
             StopWindowTracking();
+            DisposePower();
             DisposeCapsuleRegion();
             TrayIcon?.Dispose();
             TrayIcon = null;

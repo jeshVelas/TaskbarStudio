@@ -8,6 +8,7 @@ internal sealed class MinuteClock : IDisposable
     internal ClockFace Face { get; private set; }
     internal bool Running => timer.Enabled;
     internal event Action? Changed;
+    internal event Action? Synchronized;
 
     internal MinuteClock(LocalClock source, System.Windows.Forms.Timer? timer = null)
     {
@@ -27,6 +28,7 @@ internal sealed class MinuteClock : IDisposable
         timer.Stop();
         timer.Interval = delay;
         timer.Start();
+        Synchronized?.Invoke();
         if (Face == face) return;
         Face = face;
         Changed?.Invoke();
@@ -40,6 +42,7 @@ internal sealed class MinuteClock : IDisposable
         timer.Tick -= Tick;
         timer.Dispose();
         Changed = null;
+        Synchronized = null;
     }
 }
 

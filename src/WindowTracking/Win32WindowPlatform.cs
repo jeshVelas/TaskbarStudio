@@ -10,6 +10,7 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
     private const int GwlExStyle = -20;
     private const long WsExToolWindow = 0x00000080L;
     private const long WsExAppWindow = 0x00040000L;
+    private const long WsExNoActivate = 0x08000000L;
     private const uint GaRoot = 2;
     private const int DwmwaCloaked = 14;
     private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -39,6 +40,8 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetWindow(nint hwnd, uint command);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hwnd, int index);
@@ -68,6 +71,7 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
     private static extern bool CloseHandle(nint handle);
 
     public nint GetForegroundWindow() => GetForegroundWindowNative();
+    public nint GetOwner(nint window) => GetWindow(window, 4); // GW_OWNER, not GetParent.
 
     private sealed record ProcessMetadata(string? Name, string? Path, string? AppId, bool IdentityRead);
 
@@ -93,7 +97,7 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
                 var candidate = ReadCandidate(hwnd, threadId, checked((int)pid));
                 if (!WindowEligibility.IsEligible(candidate)) return true;
                 var metadata = Lookup(candidate.ProcessId);
-                string windowClass = ClassName(hwnd);
+                string windowClass = candidate.WindowClass;
                 ApplicationIdentity? identity = null;
                 if (windowClass.Length != 0 && WindowAppIdProperty.TryRead(hwnd, out var explicitId))
                 {
@@ -141,6 +145,17 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
 
     private static WindowCandidate ReadCandidate(nint hwnd, uint threadId, int processId)
     {
+        long extendedStyle = GetExtendedStyle(hwnd).ToInt64();
+        bool cloaked = DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloakedValue, sizeof(int)) == 0 &&
+            cloakedValue != 0;
+        var candidate = new WindowCandidate(hwnd, GetAncestor(hwnd, GaRoot), string.Empty, processId,
+            null, IsWindowVisible(hwnd), IsIconic(hwnd),
+            (extendedStyle & WsExToolWindow) != 0, (extendedStyle & WsExAppWindow) != 0,
+            cloaked, processId == Environment.ProcessId, ThreadId: threadId, OwnerId: GetWindow(hwnd, 4),
+            IsNoActivate: (extendedStyle & WsExNoActivate) != 0, WindowClass: ClassName(hwnd));
+        // Structural classification precedes title/process identity queries. Window text
+        // remains display data for legitimate applications, never an eligibility rule.
+        if (!WindowEligibility.IsEligible(candidate)) return candidate;
         int capacity = 256;
         var title = new StringBuilder(capacity);
         int length;
@@ -151,13 +166,7 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
             title.EnsureCapacity(Math.Min(title.Capacity * 2, 4096));
         } while (true);
 
-        long extendedStyle = GetExtendedStyle(hwnd).ToInt64();
-        bool cloaked = DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloakedValue, sizeof(int)) == 0 &&
-            cloakedValue != 0;
-        return new WindowCandidate(hwnd, GetAncestor(hwnd, GaRoot), title.ToString(), processId,
-            null, IsWindowVisible(hwnd), IsIconic(hwnd),
-            (extendedStyle & WsExToolWindow) != 0, (extendedStyle & WsExAppWindow) != 0,
-            cloaked, false, ThreadId: threadId);
+        return candidate with { Title = title.ToString() };
     }
 
     private static nint GetExtendedStyle(nint hwnd)

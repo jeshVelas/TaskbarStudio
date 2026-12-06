@@ -37,6 +37,20 @@ public sealed class WindowEnumerator
             result.Add(new TrackedWindow(current.Id, current.Title, current.ProcessId,
                 current.ProcessName, current.IsMinimized, current.Id == active, current.ThreadId, current.Application));
         }
+        // An owned modal dialog/menu can hold foreground without having its own taskbar
+        // entry. Keep its eligible owner active; an eligible APPWINDOW keeps its own focus.
+        if (active != 0 && !result.Any(window => window.Id == active))
+        {
+            var visited = new HashSet<nint>();
+            for (int depth = 0; depth < 32 && active != 0 && visited.Add(active); depth++)
+            {
+                active = platform.GetOwner(active);
+                int index = result.FindIndex(window => window.Id == active);
+                if (index < 0) continue;
+                result[index] = result[index] with { IsActive = true };
+                break;
+            }
+        }
         return result;
     }
 

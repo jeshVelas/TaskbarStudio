@@ -42,6 +42,10 @@ internal sealed class Win32WindowActionPlatform : IWindowActionPlatform
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetAncestor(nint hwnd, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(nint hwnd, StringBuilder name, int capacity);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hwnd, int index);
@@ -101,13 +105,18 @@ internal sealed class Win32WindowActionPlatform : IWindowActionPlatform
         // Fail closed if DWM cannot confirm the target's visibility state.
         if (cloakedResult != 0) return null;
         long extendedStyle = GetExtendedStyle(id).ToInt64();
-        var title = new StringBuilder(1024);
-        _ = GetWindowTextW(id, title, title.Capacity);
+        var windowClass = new StringBuilder(256);
+        _ = GetClassNameW(id, windowClass, windowClass.Capacity);
         int processId = (int)rawProcessId;
-        return new WindowCandidate(id, GetAncestor(id, GaRoot), title.ToString(), processId, null,
+        var candidate = new WindowCandidate(id, GetAncestor(id, GaRoot), string.Empty, processId, null,
             IsWindowVisible(id), IsIconic(id), (extendedStyle & WsExToolWindow) != 0,
             (extendedStyle & WsExAppWindow) != 0, cloakedValue != 0,
-            processId == Environment.ProcessId, null, threadId);
+            processId == Environment.ProcessId, null, threadId, OwnerId: GetWindow(id, 4),
+            IsNoActivate: (extendedStyle & 0x08000000L) != 0, WindowClass: windowClass.ToString());
+        if (!WindowEligibility.IsEligible(candidate)) return candidate;
+        var title = new StringBuilder(1024);
+        _ = GetWindowTextW(id, title, title.Capacity);
+        return candidate with { Title = title.ToString() };
     }
 
     public bool IsSameOrLowerIntegrity(int processId)

@@ -226,6 +226,7 @@ internal sealed partial class DockForm
         {
             if (audioPanel != null) { audioPanel.Close(); return; }
             connectionsPanel?.Close();
+            batteryPanel?.Close();
             calendar?.Close();
             systemMenu.Close();
             settingsMenu.Close();

@@ -15,7 +15,10 @@ public sealed record WindowCandidate(
     bool IsOwnProcess,
     string? ExecutablePath = null,
     uint ThreadId = 0,
-    ApplicationIdentity? Application = null);
+    ApplicationIdentity? Application = null,
+    nint OwnerId = 0,
+    bool IsNoActivate = false,
+    string WindowClass = "");
 
 /// <summary>Filters top-level windows suitable for a future taskbar surface.</summary>
 public static class WindowEligibility
@@ -30,6 +33,9 @@ public static class WindowEligibility
             !window.IsCloaked &&
             window.IsVisible &&
             !window.IsToolWindow &&
-            (window.HasAppWindowStyle || window.Title.Length > 0);
+            // These are system menu/desktop surfaces, never application roots.
+            window.WindowClass is not ("#32768" or "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") &&
+            // APPWINDOW is an explicit opt-in for otherwise owned/non-activating roots.
+            (window.HasAppWindowStyle || (window.OwnerId == 0 && !window.IsNoActivate));
     }
 }

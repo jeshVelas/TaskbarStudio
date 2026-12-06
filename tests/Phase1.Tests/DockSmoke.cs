@@ -11,12 +11,13 @@ internal static partial class DockSmoke
     internal static DockForm CreateIsolatedDock(bool loadTest, ThemeCatalog themes, ProfileStore profiles,
         IReadOnlyList<IBarItem>? items = null, IAppBarPlatform? appBarPlatform = null, ISearchPlatform? searchPlatform = null,
         LocalClock? clockSource = null, WindowsSettings? windowsSettings = null, Func<Action, IAudioEndpoint>? connectAudio = null,
-        Func<ConnectionSession>? startConnections = null) =>
+        Func<ConnectionSession>? startConnections = null, IPowerPlatform? powerPlatform = null) =>
         new(loadTest, themes, profiles, items,
             new WindowTracker(new WindowEnumerator(new EmptyWindowPlatform(), []), new EmptyWindowEventSource()),
             appBarPlatform: appBarPlatform, searchPlatform: searchPlatform, clockSource: clockSource, windowsSettings: windowsSettings,
             connectAudio: connectAudio, startConnections: startConnections ?? (() => new ConnectionSession(
-                _ => new FakeAdapters(), signal => new FakeWifi { Notify = signal })));
+                _ => new FakeAdapters(), signal => new FakeWifi { Notify = signal })),
+            powerPlatform: powerPlatform ?? new TestPower());
 
     private sealed class EmptyWindowPlatform : IWindowPlatform
     {
@@ -45,7 +46,7 @@ internal static partial class DockSmoke
         using (var dock = CreateIsolatedDock(false, catalog, profiles))
         {
             dock.Show();
-            var buttons = Descendants(dock).OfType<Button>().ToArray();
+            var buttons = Descendants(dock).OfType<Button>().Where(b => b.Visible).ToArray();
             var names = buttons.Select(b => b.AccessibleName).ToHashSet(StringComparer.Ordinal);
             Program.Check(names.SetEquals(["Bloc de notas", "Calculadora", "Explorador", "Audio", "Conexiones", "Configuración de Windows",
                     "Reloj y calendario", "Buscar en Windows"]), "Dock buttons");

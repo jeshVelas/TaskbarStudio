@@ -404,7 +404,7 @@ internal sealed partial class DockForm
             _ => dark ? Color.Khaki : Color.FromArgb(112, 80, 0)
         };
     }
-    private void CloseNetworkAndAudio() { connectionsPanel?.Close(); audioPanel?.Close(); }
+    private void CloseNetworkAndAudio() { connectionsPanel?.Close(); audioPanel?.Close(); batteryPanel?.Close(); }
 
     private void AddConnections()
     {
@@ -416,6 +416,7 @@ internal sealed partial class DockForm
         {
             if (connectionsPanel != null) { connectionsPanel.Close(); return; }
             audioPanel?.Close();
+            batteryPanel?.Close();
             calendar?.Close();
             settingsMenu.Close();
             systemMenu.Close();

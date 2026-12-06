@@ -51,6 +51,47 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.SequenceEqual(["--window-filter"]))
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Observed shell popup, structural policy and legitimate application roots", _ => AuxiliaryClassification());
+            Test("Auxiliary windows excluded from initial snapshots and every event reconciliation", _ => AuxiliaryReconciliation());
+            Test("Native owner/noactivate metadata and action revalidation agree", _ => AuxiliaryNativeMetadata());
+            Test("Dock groups/indicators survive menus, dialogs, focus and rapid lifetimes", DockSmoke.AuxiliaryDock);
+            TestWindowTracker();
+            TestWindowActions();
+            return;
+        }
+        if (args.SequenceEqual(["--battery-desktop"]))
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Desktop AC, absent/unknown batteries, read failure and UPS-like reports", _ => DockSmoke.BatteryDesktopStates());
+            Test("Desktop hidden input, exact layout and native regions across themes/modes/DPI", DockSmoke.BatteryDesktopLayout);
+            Test("Desktop/laptop transitions, stale state, suspend/resume and resource lifetime", DockSmoke.BatteryDesktopTransitions);
+            Test("Desktop native Tab skips battery and laptop keyboard remains available", DockSmoke.BatteryDesktopKeyboard);
+            return;
+        }
+        if (args.SequenceEqual(["--battery"]))
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Battery native structure, flags, percentages and unknown values", _ => DockSmoke.BatteryValues());
+            Test("Power monitor transitions, read errors, throttling, suspend and cleanup", _ => DockSmoke.BatteryMonitor());
+            Test("Battery indicator, panel, native regions, themes and simulated DPI", DockSmoke.BatterySurface);
+            Test("Power broadcasts, coalescing, handle recreation and dock shutdown", DockSmoke.BatteryLifetime);
+            Test("Battery coexistence with dock panels, settings and both modes", DockSmoke.BatteryCoexistence);
+            Test("Battery native keyboard activation, focus and Escape", DockSmoke.BatteryKeyboard);
+            Test("GetSystemPowerStatus and notification registration (native read only)", DockSmoke.BatteryNative);
+            return;
+        }
         if (args.SequenceEqual(["--capsule-transparency"]))
         {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);

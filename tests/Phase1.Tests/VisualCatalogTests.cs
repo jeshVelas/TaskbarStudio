@@ -345,7 +345,7 @@ internal static partial class DockSmoke
             wifiProbe.Notify(new(WifiEventKind.Changed));
             WaitForSearch(() => dock.DisplayedLink == expected);
         }
-        var buttons = Descendants(dock).OfType<BarButton>().ToDictionary(b => b.Name);
+        var buttons = Descendants(dock).OfType<BarButton>().Where(b => b.Visible).ToDictionary(b => b.Name);
         var searchZone = Descendants(dock).Single(c => c.Name == "search-zone");
         var appZone = Descendants(dock).Single(c => c.Name == "application-zone");
         var systemZone = Descendants(dock).Single(c => c.Name == "system-zone");
