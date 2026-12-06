@@ -98,7 +98,7 @@ internal static class DockPositionModeTests
     {
         public bool AcceptRemoval = true;
         public bool AcceptRegistration = true;
-        public int RegisterCount, RemoveCount;
+        public int RegisterCount, RemoveCount, PositionChangedCount;
         public bool Register(nint hwnd, uint callbackMessage) { RegisterCount++; return AcceptRegistration; }
         public bool Query(nint hwnd, AppBarEdge edge, ref Rectangle rectangle)
         {
@@ -108,6 +108,6 @@ internal static class DockPositionModeTests
         public bool SetPosition(nint hwnd, AppBarEdge edge, ref Rectangle rectangle) => true;
         public bool Move(nint hwnd, Rectangle rectangle) => true;
         public bool Remove(nint hwnd) { RemoveCount++; return AcceptRemoval; }
-        public void PositionChanged(nint hwnd) { }
+        public void PositionChanged(nint hwnd) { PositionChangedCount++; }
     }
 }

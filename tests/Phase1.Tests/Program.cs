@@ -51,6 +51,17 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.SequenceEqual(["--capsule-transparency"]))
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Test("Native capsule region, gaps, DPI, themes, modes and positioning", DockSmoke.CapsuleTransparency);
+            Test("Native mouse targets and compositing over an isolated test window", DockSmoke.CapsuleMouseTargets);
+            Test("Event-driven region reuse, handle recreation and GDI cleanup", DockSmoke.CapsuleRegionLifetime);
+            return;
+        }
         if (args.SequenceEqual(["--profiles"]))
         {
             TestProfiles();

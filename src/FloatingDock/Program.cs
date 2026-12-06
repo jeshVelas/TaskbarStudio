@@ -112,6 +112,7 @@ internal sealed partial class DockForm : Form
         dockLayout.Controls.Add(row);
         dockLayout.Controls.Add(systemZone);
         Controls.Add(dockLayout);
+        InitializeCapsuleRegion();
         searchZone.Controls.Add(searchButton);
         searchZone.Controls.Add(grip);
         toolTips.SetToolTip(grip, "Arrastre para mover la barra · Alt + flechas");
@@ -221,7 +222,8 @@ internal sealed partial class DockForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        BarAppearance.RequestRoundCorners(Handle);
+        capsuleGeometry = null;
+        UpdateCapsuleRegion();
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -930,7 +932,7 @@ internal sealed partial class DockForm : Form
                     break;
             }
         }
-        if (message.Msg == 0x0047 && appBarRegistered && !appBarPositioning)
+        if (message.Msg == 0x0047 && appBarRegistered && !appBarPositioning && !updatingCapsuleRegion)
             appBar?.NotifyWindowPositionChanged(); // WM_WINDOWPOSCHANGED
         if (message.Msg is 0x0015 or 0x001A && IsHandleCreated && Visible &&
             styleSheet.HighContrast != SystemInformation.HighContrast) ApplyTheme();
@@ -1009,6 +1011,7 @@ internal sealed partial class DockForm : Form
             if (appBarRegistered && !TryRemoveAppBar())
                 throw new InvalidOperationException("Windows no confirmó la retirada de AppBar. Reintente antes de destruir la ventana.");
             StopWindowTracking();
+            DisposeCapsuleRegion();
             TrayIcon?.Dispose();
             TrayIcon = null;
             clock.Dispose();
